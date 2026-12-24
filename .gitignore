@@ -8,3 +8,4 @@ database/data/*
 polaris/database/data/*
 !polaris/database/data/.gitkeep
 *.db
+polaris/backups/

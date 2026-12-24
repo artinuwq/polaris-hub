@@ -46,3 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/artinuwq/polaris-hub/main/uninstall
 - Bot: Telegram Bot API
 - Frontend: Mini App HTML/CSS/JS
 - Data: SQLite + миграции
+
+## Резервные копии
+
+`python scripts/backup.py export --encrypt` / `inspect` / `restore` / `rollback` — см. [../docs/backup.md](../docs/backup.md). Архив конфиденциален.
