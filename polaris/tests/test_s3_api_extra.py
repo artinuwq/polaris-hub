@@ -309,12 +309,29 @@ class UnsupportedAndFailureTests(S3TestCase):
     def test_unsupported_operations_return_501_not_fake_success(self):
         cases = [("PUT", self.b, "k", "acl", {}), ("GET", self.b, "k", "tagging", {}), ("GET", self.b, "", "versioning", {}),
                  ("PUT", self.b, "", "policy", {}), ("GET", self.b, "", "lifecycle", {}),
-                 ("PUT", self.b, "k2", "", {"x-amz-copy-source": f"/{self.b}/k"}), ("PUT", self.b, "", "cors", {})]
+                 ("PUT", self.b, "", "cors", {})]
         for method, bucket, key, query, headers in cases:
             r = self.s3.request(method, bucket, key or None, query=query, headers=headers)
             self.assertEqual((r.status_code, code(r)), (501, "NotImplemented"), (method, query, headers))
         self.assertEqual(code(self.s3.request("PATCH", self.b, "k")), "MethodNotAllowed")
         self.assertEqual(self.s3.request("PUT", "bucket-two", headers={"x-amz-acl": "public-read"}).status_code, 501)
+
+    def test_copy_object_copies_content_and_preserves_source(self):
+        r = self.s3.put(self.b, "copied/renamed.txt", headers={"x-amz-copy-source": f"/{self.b}/k"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIn("CopyObjectResult", r.text)
+        self.assertEqual(self.s3.get(self.b, "copied/renamed.txt").content, b"x")
+        self.assertEqual(self.s3.get(self.b, "k").content, b"x")
+
+    def test_copy_object_supports_encoded_keys_and_cross_bucket(self):
+        self.s3.request("PUT", "other-bucket")
+        source_key = "dir/hello world.txt"
+        self.s3.put(self.b, source_key, b"unicode copy")
+        r = self.s3.put("other-bucket", "archive/hello.txt",
+                        headers={"x-amz-copy-source": f"/{self.b}/dir/hello%20world.txt"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.s3.get("other-bucket", "archive/hello.txt").content, b"unicode copy")
+        self.assertEqual(self.s3.get(self.b, source_key).content, b"unicode copy")
 
     def test_conditional_writes_are_refused_not_ignored(self):
         for header in ("If-None-Match", "If-Match"):

@@ -84,6 +84,17 @@ class PermissionMatrix(KeyedS3TestCase):
             self.assertEqual(self.status(r), (403, "AccessDenied") if r.content else (403, ""))
         self.assertEqual(self.s3.get("alpha-bucket", "w.txt").content, b"w")
 
+    def test_copy_object_requires_source_read_and_destination_write(self):
+        source = f"/{'alpha-bucket'}/dir/obj.txt"
+        _, writer = self.key(["WriteObject"], ["alpha-bucket"])
+        _, reader = self.key(["ReadObject"], ["alpha-bucket"])
+        _, both = self.key(["ReadObject", "WriteObject"], ["alpha-bucket"])
+        self.assertEqual(writer.put("alpha-bucket", "copy-writer", headers={"x-amz-copy-source": source}).status_code, 403)
+        self.assertEqual(reader.put("alpha-bucket", "copy-reader", headers={"x-amz-copy-source": source}).status_code, 403)
+        copied = both.put("alpha-bucket", "copy-ok", headers={"x-amz-copy-source": source})
+        self.assertEqual(copied.status_code, 200, copied.text)
+        self.assertEqual(both.get("alpha-bucket", "copy-ok").content, b"payload")
+
     def test_delete_permission_is_separate_from_write(self):
         _, writer = self.key(["WriteObject"], ["alpha-bucket"])
         _, deleter = self.key(["DeleteObject"], ["alpha-bucket"])

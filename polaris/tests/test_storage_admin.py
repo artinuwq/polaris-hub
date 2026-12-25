@@ -309,6 +309,26 @@ class BucketAndObjectTests(AdminTestCase):
         for forbidden in ("blob", "chunk", "file_id", "message_id", "chat_id", "backend", "mem-1", "checksum"):
             self.assertNotIn(forbidden, text, forbidden)
 
+    def test_move_objects_renames_file_and_folder_without_reupload(self):
+        first = self.core.put_object("files", "docs/a.txt", b"alpha")
+        second = self.core.put_object("files", "docs/sub/b.txt", b"beta")
+        blobs_before = self.q("SELECT COUNT(*) AS n FROM storage_blobs")[0]["n"]
+        result = self.admin.objects_move("files", "docs/", "archive/", "folder")
+        self.assertEqual(result["moved"], 2)
+        self.assertEqual(self.core.get_metadata_by_key("files", "archive/a.txt").id, first.id)
+        self.assertEqual(self.core.get_metadata_by_key("files", "archive/sub/b.txt").id, second.id)
+        self.assertEqual(self.q("SELECT COUNT(*) AS n FROM storage_blobs")[0]["n"], blobs_before)
+        self.admin.objects_move("files", "archive/a.txt", "archive/final.txt", "object")
+        self.assertEqual(self.core.get_metadata_by_key("files", "archive/final.txt").id, first.id)
+
+    def test_move_objects_rejects_existing_destination(self):
+        self.core.put_object("files", "a.txt", b"a")
+        self.core.put_object("files", "b.txt", b"b")
+        with self.assertRaises(AdminError) as cm:
+            self.admin.objects_move("files", "a.txt", "b.txt", "object")
+        self.assertEqual(cm.exception.status, 409)
+        self.assertEqual(self.core.get_metadata_by_key("files", "a.txt").size_bytes, 1)
+
     def test_object_delete_and_missing(self):
         obj = self.core.put_object("files", "k", b"hello" * 1000)
         self.assertEqual(self.admin.object_delete(obj.id), {"physical_complete": True})

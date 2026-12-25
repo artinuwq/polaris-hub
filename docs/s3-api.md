@@ -67,7 +67,7 @@ up = s3.generate_presigned_url("put_object", Params={"Bucket": "backups", "Key":
 | Группа | Операции |
 |---|---|
 | Buckets | ListBuckets, CreateBucket (409 `BucketAlreadyOwnedByYou`, если уже есть), HeadBucket, DeleteBucket (только пустой; открытые multipart-загрузки тоже блокируют), GetBucketLocation |
-| Объекты | PutObject, GetObject, HeadObject, DeleteObject (204 даже для отсутствующего ключа), DeleteObjects |
+| Объекты | PutObject, GetObject, HeadObject, DeleteObject (204 даже для отсутствующего ключа), DeleteObjects, CopyObject (копирование между ключами/buckets; источник требует ReadObject, назначение — WriteObject) |
 | Листинг | ListObjectsV2 (`prefix`, `delimiter`, `max-keys` ≤ 1000, `continuation-token` — непрозрачный, `start-after`, `encoding-type=url`) и ListObjects v1 (`marker`) |
 | Заголовки | `Content-Type`, `Content-Length`, `Last-Modified`, `ETag` (MD5; у multipart — `md5-N`), `Cache-Control`, `Content-Disposition`, `Content-Encoding`, `Content-Language`, `Expires`, `x-amz-meta-*` (≤ 2 KiB), `response-*` в query, условные `If-Match / If-None-Match / If-Modified-Since / If-Unmodified-Since` для GET/HEAD |
 | Range | `bytes=a-b`, `a-`, `-n` → `206` + `Content-Range`; `416 InvalidRange`; некорректный/множественный Range игнорируется (как в S3) |
@@ -78,7 +78,7 @@ up = s3.generate_presigned_url("put_object", Params={"Bucket": "backups", "Key":
 
 ## Не поддерживается (честные ошибки `501 NotImplemented`, а не имитация)
 
-CopyObject / UploadPartCopy; версионирование; ACL и policy (запись `x-amz-acl` не `private` отклоняется); тегирование; шифрование (SSE) и object lock; lifecycle, CORS, website, replication, notifications; Select; Torrent; условная запись `If-Match/If-None-Match` на PUT/Complete; SigV2 и SigV4a; virtual-hosted-style; классы хранения кроме `STANDARD`; проверка `x-amz-checksum-crc32c/crc64nvme` (принимаются без сверки — целостность всё равно обеспечивают SHA-256 чанков). Нет шардирования по пользователям: все ключи равноправны.
+UploadPartCopy; версионирование; ACL и policy (запись `x-amz-acl` не `private` отклоняется); тегирование; шифрование (SSE) и object lock; lifecycle, CORS, website, replication, notifications; Select; Torrent; условная запись `If-Match/If-None-Match` на PUT/Complete; SigV2 и SigV4a; virtual-hosted-style; классы хранения кроме `STANDARD`; проверка `x-amz-checksum-crc32c/crc64nvme` (принимаются без сверки — целостность всё равно обеспечивают SHA-256 чанков). Нет шардирования по пользователям: все ключи равноправны.
 
 ## Что получается из-за Telegram Backend Driver
 

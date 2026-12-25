@@ -614,6 +614,37 @@ window.StorageModule = (() => {
   }
 
   /* ─── Bucket ─── */
+  function openMoveObjects(sourceValue = '', kindValue = 'object') {
+    openModal(`
+      <div class="tk-head"><h3>Переместить или переименовать</h3></div>
+      <p class="tk-desc">Операция выполняется внутри текущего bucket. Для папки указывайте путь с завершающим «/».</p>
+      <label class="st-label" for="sm-move-kind">Тип</label>
+      <select class="st-input" id="sm-move-kind"><option value="object"${kindValue === 'object' ? ' selected' : ''}>Файл</option><option value="folder"${kindValue === 'folder' ? ' selected' : ''}>Папка</option></select>
+      <label class="st-label" for="sm-move-source">Исходный путь</label>
+      <input class="st-input" id="sm-move-source" type="text" placeholder="documents/old.txt" value="${escapeHTML(sourceValue)}" autocomplete="off" />
+      <label class="st-label" for="sm-move-destination">Новый путь</label>
+      <input class="st-input" id="sm-move-destination" type="text" placeholder="archive/new.txt" autocomplete="off" />
+      <p id="sm-error" class="st-modal-error" hidden></p>
+      <div class="tk-actions"><div class="tk-actions-row">
+        <button type="button" class="tk-btn primary" data-sm="move">Переместить</button>
+        <button type="button" class="tk-btn" data-sm="close">Отмена</button>
+      </div></div>`, async (action, btn) => {
+      if (action === 'close') { closeModal(); return; }
+      if (action !== 'move') return;
+      const source = modalVal('sm-move-source').trim();
+      const destination = modalVal('sm-move-destination').trim();
+      const kind = modalVal('sm-move-kind');
+      if (!source || !destination) { modalError('Укажите исходный и целевой пути'); return; }
+      btn.disabled = true;
+      try {
+        const result = await api(`/api/storage/buckets/${encodeURIComponent(bucketName)}/move`, 'POST', { source, destination, kind });
+        closeModal();
+        setNotice('ok', `Перемещено объектов: ${result.moved}`);
+        await loadBucket();
+      } catch (e) { modalError(errText(e)); btn.disabled = false; }
+    });
+  }
+
   function viewBucket() {
     if (S.objectsError && !S.bucket) return `${errorBlock(S.objectsError)}<button type="button" class="st-btn" data-sg="back-buckets">← К списку buckets</button>`;
     if (!S.bucket) return skeleton;
@@ -625,6 +656,7 @@ window.StorageModule = (() => {
         <td><code>${escapeHTML(o.etag || '—')}</code></td>
         <td class="sg-actions">
           <button type="button" class="st-btn" data-sg="object-info" data-id="${escapeHTML(o.id)}">Метаданные</button>
+          <button type="button" class="st-btn" data-sg="move-object" data-key="${escapeHTML(o.key)}">Переименовать / переместить</button>
           <button type="button" class="st-btn" data-sg="object-download" data-id="${escapeHTML(o.id)}" data-key="${escapeHTML(o.key)}">Скачать</button>
           <button type="button" class="st-btn" data-sg="object-copy-key" data-key="${escapeHTML(o.key)}">Копировать ключ</button>
           <button type="button" class="st-btn danger" data-sg="object-delete" data-id="${escapeHTML(o.id)}" data-key="${escapeHTML(o.key)}">Удалить</button>
@@ -637,6 +669,7 @@ window.StorageModule = (() => {
     return `
       <div class="sg-toolbar">
         <button type="button" class="st-btn" data-sg="back-buckets">← Buckets</button>
+        <button type="button" class="st-btn" data-sg="move-objects">Переместить / переименовать</button>
         <button type="button" class="st-btn danger" data-sg="delete-bucket" data-name="${escapeHTML(b.name)}">Удалить бакет</button>
       </div>
       <div class="card sg-bucket-head"><h3 class="st-subtitle" data-bucket-title>${escapeHTML(b.name)}</h3>
@@ -1022,6 +1055,8 @@ window.StorageModule = (() => {
       case 'open-bucket': return goSection('bucket', d.name);
       case 'back-buckets': return goSection('buckets');
       case 'delete-bucket': return confirmDeleteBucket(d.name);
+      case 'move-objects': return openMoveObjects();
+      case 'move-object': return openMoveObjects(d.key, 'object');
       case 'apply-prefix': S.objectsPrefix = container.querySelector('#sg-prefix')?.value.trim() || ''; return loadBucket();
       case 'more-objects': return loadMoreObjects();
       case 'object-info': return openObjectInfo(d.id);

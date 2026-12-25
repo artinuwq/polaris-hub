@@ -75,6 +75,10 @@
 .tk-field .sg-check > * { min-width: 0; }
 .sg-modal { width: min(560px, 100%); }
 .sg-modal .st-code { display: block; word-break: break-all; user-select: all; }
+.sg-modal .st-label { display: block; margin: 12px 0 5px; color: var(--text-muted); font-size: var(--fs-sm); }
+.sg-modal .st-label + .st-input { width: 100%; box-sizing: border-box; }
+.sg-modal .st-label { display: block; margin: 12px 0 5px; color: var(--text-muted); font-size: var(--fs-sm); }
+.sg-modal .st-label + .st-input { width: 100%; box-sizing: border-box; }
 .sg-field .st-input { width: 100%; box-sizing: border-box; }
 .st-btn.is-active { outline: 1px solid rgba(229, 72, 77, 0.6); }
 @media (max-width: 600px) {

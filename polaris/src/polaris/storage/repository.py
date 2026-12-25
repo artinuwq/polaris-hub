@@ -7,6 +7,7 @@ import sqlite3
 import uuid
 
 from polaris.storage.database import utcnow_iso
+from polaris.storage.errors import InvalidName, ObjectConflict, ObjectNotFound
 from polaris.storage.models import (
     MultipartUpload,
     StorageBlob,
@@ -101,6 +102,50 @@ def get_ready_object_by_key(conn, bucket_id: str, key: str) -> StorageObject | N
         _OBJECT_SELECT + " WHERE o.bucket_id=? AND o.object_key=? AND o.status='ready'", (bucket_id, key)
     ).fetchone()
     return _object(r) if r else None
+
+
+def move_objects(conn, bucket_id: str, source: str, destination: str, *, folder: bool) -> int:
+    """Атомарно обновить ключи готовых объектов; содержимое blob-ов не затрагивается."""
+    if folder:
+        rows = conn.execute(
+            "SELECT id, object_key, filename, status FROM storage_objects "
+            "WHERE bucket_id=? AND substr(object_key,1,?)=? ORDER BY object_key",
+            (bucket_id, len(source), source),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT id, object_key, filename, status FROM storage_objects WHERE bucket_id=? AND object_key=?",
+            (bucket_id, source),
+        ).fetchall()
+    if not rows:
+        raise ObjectNotFound(source)
+    if any(row["status"] != "ready" for row in rows):
+        raise ObjectConflict("в исходной папке есть объект, который ещё загружается или удаляется")
+
+    moving_ids = {row["id"] for row in rows}
+    changes = []
+    for row in rows:
+        old_key = row["object_key"]
+        new_key = destination + old_key[len(source):] if folder else destination
+        if not new_key or "\x00" in new_key or len(new_key.encode("utf-8")) > 1024:
+            raise InvalidName("целевой ключ превышает 1024 байта UTF-8 или содержит NUL")
+        conflict = conn.execute(
+            "SELECT id FROM storage_objects WHERE bucket_id=? AND object_key=?", (bucket_id, new_key)
+        ).fetchone()
+        if conflict and conflict["id"] not in moving_ids:
+            raise ObjectConflict(f"целевой ключ уже существует: {new_key}")
+        filename = (new_key.rstrip("/").rsplit("/", 1)[-1]
+                    if (not folder or old_key == source) else row["filename"])
+        changes.append((row["id"], new_key, filename))
+
+    marker = f".polaris-move-{uuid.uuid4().hex}/"
+    for index, (object_id, _new_key, _filename) in enumerate(changes):
+        conn.execute("UPDATE storage_objects SET object_key=? WHERE id=?", (f"{marker}{index}", object_id))
+    now = utcnow_iso()
+    for object_id, new_key, filename in changes:
+        conn.execute("UPDATE storage_objects SET object_key=?, filename=?, updated_at=? WHERE id=?",
+                     (new_key, filename, now, object_id))
+    return len(changes)
 
 
 def list_objects_by_sha(conn, dedup_scope: str, sha256: str) -> list[StorageObject]:

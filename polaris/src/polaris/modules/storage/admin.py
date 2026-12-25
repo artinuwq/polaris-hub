@@ -429,6 +429,25 @@ class StorageAdmin:
             raise AdminError(409, str(exc)) from None
         return {"physical_complete": complete}
 
+    def objects_move(self, bucket: str, source: Any, destination: Any, kind: Any = "object") -> dict:
+        """Атомарно меняет ключ файла или общий префикс виртуальной папки внутри bucket."""
+        self._visible_bucket(bucket)
+        if kind not in ("object", "folder"):
+            raise AdminError(422, "Проверьте значения", {"kind": "допустимые значения: object, folder"})
+        folder = kind == "folder"
+        source = self._clean_path(source, "source", folder=folder)
+        destination = self._clean_path(destination, "destination", folder=folder)
+        try:
+            result = self._core().move_objects(bucket, source, destination, folder=folder)
+        except ObjectNotFound:
+            raise AdminError(404, "Исходный объект или папка не найдены") from None
+        except ObjectConflict as exc:
+            raise AdminError(409, str(exc)) from None
+        except InvalidName as exc:
+            raise AdminError(422, "Проверьте значения", {"destination": str(exc)}) from None
+        logger.info("Storage: перемещено %d объектов в %s/%s", result["moved"], bucket, destination)
+        return result
+
     def object_download(self, object_id: str) -> tuple[dict, Iterator[bytes]]:
         o = self._object(object_id)
         try:

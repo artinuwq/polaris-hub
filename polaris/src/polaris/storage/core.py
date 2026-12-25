@@ -25,7 +25,7 @@ from polaris.storage.backends.base import (
     make_marker,
 )
 from polaris.storage.chunk_cache import ChunkCache
-from polaris.storage.database import StorageDatabase
+from polaris.storage.database import StorageDatabase, utcnow_iso
 from polaris.storage.errors import (
     BucketExists,
     BucketNotEmpty,
@@ -264,6 +264,31 @@ class StorageCore:
         Ключ, следующий строго за K, — это K + '\0' (NUL в ключах запрещён)."""
         b = self.get_bucket(bucket)
         return repo.list_ready_objects(self.db.connection(), b.id, prefix, from_key, max(1, min(limit, 10_000)))
+
+    def move_objects(self, bucket: str, source: str, destination: str, *, folder: bool = False) -> dict:
+        """Переименовать/переместить ключ или виртуальную папку внутри bucket без копирования blob-ов.
+
+        Для папки меняется общий префикс всех объектов. Все проверки и обновления ключей
+        выполняются в одной SQLite-транзакции; содержимое и ссылки на Telegram blobs не затрагиваются.
+        """
+        _validate_key(source)
+        _validate_key(destination)
+        if folder and (not source.endswith("/") or not destination.endswith("/")):
+            raise InvalidName("префиксы папок должны оканчиваться на '/'")
+        if not folder and (source.endswith("/") or destination.endswith("/")):
+            raise InvalidName("ключ файла не должен оканчиваться на '/'")
+        if source == destination:
+            raise InvalidName("исходный и целевой пути совпадают")
+        if folder and destination.startswith(source):
+            raise InvalidName("нельзя переместить папку внутрь самой себя")
+
+        with self.db.transaction() as conn:
+            b = repo.get_bucket(conn, bucket)
+            if b is None:
+                raise BucketNotFound(bucket)
+            moved = repo.move_objects(conn, b.id, source, destination, folder=folder)
+
+        return {"moved": moved, "source": source, "destination": destination, "folder": folder}
 
     # ─── создание и загрузка ───
 

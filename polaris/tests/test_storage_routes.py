@@ -35,7 +35,8 @@ EXPECTED = {
     ("POST", "/api/storage/objects/{object_id}/download-link"), ("GET", "/api/storage/download/{token}"),
     ("POST", "/api/storage/objects/{object_id}/media-link"), ("GET", "/api/storage/media/{token}"),
     ("GET", "/api/storage/buckets/{bucket}/browse"), ("POST", "/api/storage/buckets/{bucket}/folders"),
-    ("DELETE", "/api/storage/buckets/{bucket}/folders"), ("PUT", "/api/storage/buckets/{bucket}/upload"),
+    ("DELETE", "/api/storage/buckets/{bucket}/folders"), ("POST", "/api/storage/buckets/{bucket}/move"),
+    ("PUT", "/api/storage/buckets/{bucket}/upload"),
 }
 
 
@@ -126,9 +127,11 @@ class AdminProtectionTests(unittest.TestCase):
         call("GET", "/api/storage/buckets/files/browse", query={"prefix": "a/", "cursor": "a/b", "limit": "7"})
         call("POST", "/api/storage/buckets/files/folders", body={"prefix": "docs/"})
         call("DELETE", "/api/storage/buckets/files/folders", query={"prefix": "docs/"})
+        call("POST", "/api/storage/buckets/files/move", body={"source": "old.txt", "destination": "docs/new.txt", "kind": "object"})
         self.assertEqual([(n, a) for n, a, _ in self.fake.calls],
                          [("bucket_browse", ("files", "a/", "a/b", 7)), ("folder_create", ("files", "docs/")),
-                          ("folder_delete", ("files", "docs/"))])
+                          ("folder_delete", ("files", "docs/")),
+                          ("objects_move", ("files", "old.txt", "docs/new.txt", "object"))])
         self.assertEqual(call("GET", "/api/storage/buckets/files/browse", query={"limit": "9999"})[0], 422)
 
     def test_download_headers_cannot_be_injected(self):

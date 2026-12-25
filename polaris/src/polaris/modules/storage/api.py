@@ -14,6 +14,7 @@
   GET    /api/storage/media/{token}                 — второй маршрут без admin-заголовков: кусок файла по Range (206), только аудио/видео, inline
   GET    /api/storage/buckets/{bucket}/browse       — ?prefix=&cursor=&limit=: подпапки и файлы «папки» (файловый менеджер)
   POST   /api/storage/buckets/{bucket}/folders      — {prefix}: создать папку · DELETE ...?prefix=: удалить папку со всем содержимым
+  POST   /api/storage/buckets/{bucket}/move         — {source, destination, kind}: атомарно переименовать/переместить объект или папку внутри bucket
   PUT    /api/storage/buckets/{bucket}/upload       — ?key=: тело запроса — байты файла (перезаписывает существующий ключ)
   POST   /api/storage/buckets/{bucket}/multipart    — {key, content_type}: начать загрузку, которую режет браузер (размер части и параллелизм — в ответе)
   PUT    /api/storage/multipart/{id}/parts/{n}      — байты части → {etag} · POST .../complete — {parts:[{part_number, etag}]}: собрать объект
@@ -139,6 +140,14 @@ def create_folder(bucket: str, body: dict | None = Body(default=None),
 def delete_folder(bucket: str, prefix: str = Query(default=""),
                   _user: TelegramWebAppUser | None = Depends(require_admin)):
     return _ok(_run(get_admin().folder_delete, bucket, prefix))
+
+
+@router.post("/buckets/{bucket}/move")
+def move_objects(bucket: str, body: dict | None = Body(default=None),
+                 _user: TelegramWebAppUser | None = Depends(require_admin)):
+    body = body or {}
+    return _ok(_run(get_admin().objects_move, bucket, body.get("source"), body.get("destination"),
+                    body.get("kind", "object")))
 
 
 @router.post("/buckets/{bucket}/multipart")

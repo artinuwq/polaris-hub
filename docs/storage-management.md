@@ -41,6 +41,7 @@
 | `GET` / `POST /api/storage/buckets` | список со статистикой / создание |
 | `GET` / `DELETE /api/storage/buckets/{bucket}` | сведения / удаление пустого (409, если нет) |
 | `GET /api/storage/buckets/{bucket}/objects` | `?prefix=&after=&limit=` |
+| `POST /api/storage/buckets/{bucket}/move` | `{source, destination, kind}`: атомарное переименование/перемещение файла или виртуальной папки внутри одного bucket; `kind`: `object` или `folder` |
 | `GET` / `DELETE /api/storage/objects/{id}`, `GET …/download` | метаданные (без внутренних ссылок) / удаление / потоковое скачивание с проверкой SHA-256 чанков |
 | `GET` / `POST /api/storage/credentials` | список (без секретов) / создание: ответ содержит `secret_access_key` один раз, `Cache-Control: no-store` |
 | `POST …/credentials/{id}/revoke`, `…/rotate`, `PATCH …/{id}`, `DELETE …/{id}` | отзыв / ротация (новый секрет один раз) / название и описание / удаление отозванного |

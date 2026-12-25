@@ -102,6 +102,28 @@ class LifecycleTests(StorageTestCase):
         self.assertEqual(len(self.driver.blobs), 2)  # 11 байт -> 2 чанка у нового; старые удалены
         self.assertEqual(self.q("SELECT COUNT(*) AS n FROM storage_blobs")[0]["n"], 1)
 
+    def test_move_file_and_folder_updates_keys_without_reuploading_blobs(self):
+        a = self.core.put_object("files", "docs/a.txt", b"alpha")
+        b = self.core.put_object("files", "docs/sub/b.txt", b"beta")
+        blob_count = self.q("SELECT COUNT(*) AS n FROM storage_blobs")[0]["n"]
+        result = self.core.move_objects("files", "docs/", "archive/", folder=True)
+        self.assertEqual(result["moved"], 2)
+        self.assertEqual(self.core.get_metadata_by_key("files", "archive/a.txt").id, a.id)
+        self.assertEqual(self.core.get_metadata_by_key("files", "archive/sub/b.txt").id, b.id)
+        self.assertEqual(b"".join(self.core.stream(a.id)), b"alpha")
+        self.assertEqual(self.q("SELECT COUNT(*) AS n FROM storage_blobs")[0]["n"], blob_count)
+        self.core.move_objects("files", "archive/a.txt", "archive/renamed.txt")
+        self.assertEqual(self.core.get_metadata_by_key("files", "archive/renamed.txt").filename, "renamed.txt")
+
+    def test_move_rejects_conflicts_and_self_nesting(self):
+        self.core.put_object("files", "a/file.txt", b"a")
+        self.core.put_object("files", "b/file.txt", b"b")
+        with self.assertRaises(ObjectConflict):
+            self.core.move_objects("files", "a/", "b/", folder=True)
+        with self.assertRaises(InvalidName):
+            self.core.move_objects("files", "a/", "a/child/", folder=True)
+        self.assertEqual(self.core.get_metadata_by_key("files", "a/file.txt").size_bytes, 1)
+
     def test_delete_object(self):
         obj = self.core.put_object("files", "d", DATA)
         self.assertTrue(self.core.delete_object(obj.id))
