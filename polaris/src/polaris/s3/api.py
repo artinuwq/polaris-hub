@@ -321,7 +321,9 @@ class S3App:
             raise errors.NotImplementedS3(f"операция {sorted(sub)[0]} не поддерживается")
         if m == "PUT":
             if "x-amz-copy-source" in r.headers:
-                raise errors.NotImplementedS3("CopyObject не поддерживается")
+                if r.has("uploadId") or r.has("partNumber"):
+                    raise errors.NotImplementedS3("UploadPartCopy не поддерживается")
+                return await self._copy_object(r)
             if r.has("uploadId") or r.has("partNumber"):
                 return await self._upload_part(r)
             return await self._put_object(r)
@@ -556,6 +558,32 @@ class S3App:
             self._abort_later(session)
             raise
         await self._respond(r, 200, {"ETag": util.quote_etag(obj.etag)})
+
+    async def _copy_object(self, r: _Req) -> None:
+        self._reject_conditional_write(r)
+        if any(name.startswith("x-amz-copy-source-") for name in r.headers):
+            raise errors.NotImplementedS3("условия и диапазоны для источника копии не поддерживаются")
+        # Без этого владелец presigned PUT-ссылки мог бы сам дописать заголовок и скопировать чужой объект.
+        if "x-amz-copy-source" not in r.auth.signed_headers:
+            raise errors.AccessDenied("заголовок x-amz-copy-source должен быть подписан")
+        path, _, version = r.headers["x-amz-copy-source"].partition("?")
+        if version:
+            raise errors.NotImplementedS3("версии объектов не поддерживаются")
+        source_bucket, source_key = util.split_bucket_key(util.decode_path(path))
+        if not source_bucket or source_key is None:
+            raise errors.InvalidArgument("x-amz-copy-source должен иметь вид /bucket/key")
+        # Право записи в назначение уже проверено в _authorize, право чтения источника — здесь.
+        if not r.principal.allows("ReadObject", source_bucket):
+            raise errors.AccessDenied()
+        directive = r.headers.get("x-amz-metadata-directive", "COPY")
+        if directive not in ("COPY", "REPLACE"):
+            raise errors.InvalidArgument("x-amz-metadata-directive: COPY или REPLACE")
+        if directive == "COPY" and (source_bucket, source_key) == (r.bucket, r.key):
+            raise errors.InvalidRequest("копирование объекта в самого себя требует x-amz-metadata-directive: REPLACE")
+        await self._body(r, self.config.max_xml_body).read_all()
+        obj = await self.run(lambda: self.service.copy_object(
+            source_bucket, source_key, r.bucket, r.key, r.headers, replace_metadata=directive == "REPLACE"))
+        await self._respond(r, 200, body=xmlio.copy_object_xml(obj.etag or "", obj.completed_at), xml=True)
 
     async def _upload_part(self, r: _Req) -> None:
         number, upload_id = r.query.get("partNumber", ""), r.query.get("uploadId", "")

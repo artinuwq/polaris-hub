@@ -317,6 +317,24 @@ class S3Service:
         obj = self.core.create_object(bucket, key, mime_type=parsed.content_type, metadata=parsed.metadata)
         return self.core.begin_upload(obj.id, expected_sha256=expected_sha256)
 
+    def copy_object(self, source_bucket: str, source_key: str, bucket: str, key: str,
+                    headers: dict[str, str], *, replace_metadata: bool) -> StorageObject:
+        """CopyObject. Источник не меняется: перемещение клиент делает сам (копия, затем удаление)."""
+        self._bucket(source_bucket)
+        self._bucket(bucket)
+        util.validate_key(key)
+        parsed = parse_object_headers(headers)  # заодно отклоняет то, чего хранилище не умеет
+        source = self.core.get_metadata_by_key(source_bucket, source_key)
+        mime_type, metadata = ((parsed.content_type, parsed.metadata) if replace_metadata
+                               else (source.mime_type, source.metadata))
+        copied = self.core.copy_object(source.id, bucket, key, mime_type=mime_type, metadata=metadata)
+        if copied is not None:
+            return copied
+        # У другого bucket свой dedup_scope: содержимое переписывается потоком внутри сервера.
+        stream = self.core.stream(source.id) if source.size_bytes else iter(())
+        return self.core.put_object(bucket, key, stream, mime_type=mime_type, metadata=metadata,
+                                    expected_size=source.size_bytes)
+
     def delete_object(self, bucket: str, key: str) -> None:
         self._bucket(bucket)
         try:

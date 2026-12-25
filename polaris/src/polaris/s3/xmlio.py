@@ -38,6 +38,13 @@ def error_xml(err: errors.S3Error, resource: str = "", request_id: str = "") -> 
     return _dump(root)
 
 
+def copy_object_xml(etag: str, modified: str | None) -> bytes:
+    root = ET.Element("CopyObjectResult", xmlns=NS)
+    _el(root, "LastModified", iso8601(modified))
+    _el(root, "ETag", quote_etag(etag))
+    return _dump(root)
+
+
 def list_buckets_xml(owner_id: str, buckets: list[tuple[str, str]]) -> bytes:
     root = ET.Element("ListAllMyBucketsResult", xmlns=NS)
     owner = _el(root, "Owner")

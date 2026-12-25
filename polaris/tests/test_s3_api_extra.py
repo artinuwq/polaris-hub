@@ -333,6 +333,28 @@ class UnsupportedAndFailureTests(S3TestCase):
         self.assertEqual(self.s3.get("other-bucket", "archive/hello.txt").content, b"unicode copy")
         self.assertEqual(self.s3.get(self.b, source_key).content, b"unicode copy")
 
+    def test_copy_in_same_bucket_uploads_nothing_and_survives_source_delete(self):
+        data = os.urandom(100_000)
+        self.s3.put(self.b, "shared/media/a b+&=.bin", data)
+        uploads = []
+        self.driver.upload_hook = lambda chunk, ctx: uploads.append(1)
+        r = self.s3.put(self.b, "shared/video/a.bin", headers={
+            "x-amz-copy-source": f"/{self.b}/shared/media/a%20b%2B%26%3D.bin"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(uploads, [])
+        self.assertEqual(self.s3.request("DELETE", self.b, "shared/media/a b+&=.bin").status_code, 204)
+        self.assertEqual(self.s3.get(self.b, "shared/video/a.bin").content, data)
+
+    def test_copy_folder_marker_overwrite_and_errors(self):
+        self.s3.put(self.b, "dir/", b"")
+        source = lambda key: {"x-amz-copy-source": f"/{self.b}/{key}"}
+        self.assertEqual(self.s3.put(self.b, "new/", headers=source("dir/")).status_code, 200)
+        self.s3.put(self.b, "target", b"old")
+        self.assertEqual(self.s3.put(self.b, "target", headers=source("k")).status_code, 200)
+        self.assertEqual(self.s3.get(self.b, "target").content, b"x")
+        self.assertEqual(code(self.s3.put(self.b, "n", headers=source("absent"))), "NoSuchKey")
+        self.assertEqual(code(self.s3.put(self.b, "k", headers=source("k"))), "InvalidRequest")
+
     def test_conditional_writes_are_refused_not_ignored(self):
         for header in ("If-None-Match", "If-Match"):
             r = self.s3.put(self.b, "k", b"overwritten", headers={header: "*"})

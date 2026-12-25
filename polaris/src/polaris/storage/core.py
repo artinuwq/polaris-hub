@@ -586,6 +586,37 @@ class StorageCore:
             self._finish_object_deletion(replaced)
         return ready  # type: ignore[return-value]
 
+    # ─── копирование ───
+
+    def copy_object(self, source_id: str, bucket: str, key: str, *, mime_type: str,
+                    metadata: dict[str, Any]) -> StorageObject | None:
+        """Копия БЕЗ обращения к backend: новый объект ссылается на тот же blob (он удаляется только вместе
+        с последней ссылкой). Возможно лишь внутри одного dedup_scope; иначе None — копировать потоком."""
+        _validate_key(key)
+        replaced: str | None = None
+        with self.db.transaction() as conn:
+            source = repo.get_object(conn, source_id)
+            if source is None or source.status != ObjectStatus.READY or source.blob_id is None:
+                raise ObjectNotFound(source_id)
+            b = repo.get_bucket(conn, bucket)
+            if b is None:
+                raise BucketNotFound(bucket)
+            if b.dedup_scope != source.dedup_scope:
+                return None
+            blob = repo.get_blob(conn, source.blob_id)
+            if blob is None or blob.status != BlobStatus.READY:
+                raise IntegrityError("у готового объекта нет готового содержимого")
+            oid = repo.insert_object(conn, b.id, key, key.rsplit("/", 1)[-1], mime_type, metadata)
+            old = repo.get_ready_object_by_key(conn, b.id, key)
+            if old is not None:
+                repo.set_object_status(conn, old.id, ObjectStatus.DELETING)
+                replaced = old.id
+            repo.mark_object_ready(conn, oid, blob, source.etag)
+            ready = repo.get_object(conn, oid)
+        if replaced:
+            self._finish_object_deletion(replaced)
+        return ready  # type: ignore[return-value]
+
     # ─── чтение ───
 
     def get_object(self, object_id: str) -> StorageObject:
