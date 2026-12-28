@@ -18,6 +18,7 @@ from polaris.modules.events.api import router as events_router
 from polaris.modules.finance.api import router as finance_router
 from polaris.modules.servers.api import admin_router as servers_admin_router
 from polaris.modules.servers.api import agent_router as servers_agent_router
+from polaris.modules.devices.api import router as devices_router
 from polaris.modules.todo.api import router as tasks_router
 from polaris.modules.attention.api import router as attention_router
 from polaris.modules.mail.api import router as mail_router
@@ -202,6 +203,7 @@ app.include_router(events_router)
 app.include_router(finance_router)
 app.include_router(servers_admin_router)
 app.include_router(servers_agent_router)
+app.include_router(devices_router)
 app.include_router(attention_router)
 app.include_router(mail_router)
 try:

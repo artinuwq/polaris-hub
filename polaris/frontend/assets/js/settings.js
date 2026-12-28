@@ -18,7 +18,9 @@ window.SettingsModule = (() => {
   let passwordEditId = null;
   let agent = null;        // статус токена агента (сам токен сервер не отдаёт)
   let agentError = '';
-  let tab = 'mail';       // 'mail' | 'agent' | 'system'
+  let devices = [];
+  let devicesError = '';
+  let tab = 'mail';       // 'mail' | 'agent' | 'devices' | 'system'
   let mailTab = 'accounts'; // 'accounts' | 'dests'
 
   const ICONS = {
@@ -108,6 +110,17 @@ window.SettingsModule = (() => {
       agentError = err.message || 'Не удалось загрузить настройки агента';
     }
     if (isLive() && tab === 'agent') renderAgent();
+  }
+
+  async function loadDevices() {
+    try {
+      const result = await api('/api/v1/devices');
+      devices = result.devices || [];
+      devicesError = '';
+    } catch (err) {
+      devicesError = err.message || 'Не удалось загрузить устройства';
+    }
+    if (isLive() && tab === 'devices') renderDevices();
   }
 
   async function act(fn, okText) {
@@ -210,7 +223,7 @@ window.SettingsModule = (() => {
 
   function renderTabs() {
     const t = (id, label) => `<button type="button" class="st-tab${tab === id ? ' is-active' : ''}" data-st="tab" data-tab="${id}">${label}</button>`;
-    return `<div class="st-tabs">${t('mail', 'Почта')}${t('agent', 'Агент')}${t('system', 'Система')}</div>`;
+    return `<div class="st-tabs">${t('mail', 'Почта')}${t('agent', 'Агент')}${t('devices', 'Устройства')}${t('system', 'Система')}</div>`;
   }
 
   function renderMailSubTabs() {
@@ -233,6 +246,7 @@ window.SettingsModule = (() => {
     let body;
     if (tab === 'system') body = window.PolarisUpdateUI ? window.PolarisUpdateUI.render() : '';
     else if (tab === 'agent') body = '<div id="st-agent"></div>';
+    else if (tab === 'devices') body = '<div id="st-devices"></div>';
     else body = renderMailBody();
     container.innerHTML = `
       ${renderTabs()}
@@ -243,6 +257,9 @@ window.SettingsModule = (() => {
     if (tab === 'agent') {
       renderAgent();
       loadAgent();
+    } else if (tab === 'devices') {
+      renderDevices();
+      loadDevices();
     }
   }
 
@@ -356,6 +373,64 @@ window.SettingsModule = (() => {
         const ok = await copyText(token);
         btn.textContent = ok ? 'Скопировано' : 'Выделите и скопируйте вручную';
         if (!ok) overlayEl?.querySelector('#sm-token')?.focus();
+      }
+    });
+  }
+
+  /* ─── Устройства Polaris ─── */
+  function renderDevices() {
+    const box = $('st-devices');
+    if (!box) return;
+    if (devicesError) {
+      box.innerHTML = `<p class="st-error">${escapeHTML(devicesError)}</p><button type="button" class="st-btn" data-st="devices-refresh">Повторить</button>`;
+      return;
+    }
+    const status = (value) => value === 'online' ? badge('ok', 'В сети') : value === 'revoked' ? badge('off', 'Отозвано') : badge('warn', 'Не в сети');
+    const rows = devices.map(device => `
+      <article class="card st-item">
+        <div class="st-item-head">
+          <span class="st-item-title">${escapeHTML(device.name)}</span>
+          ${status(device.status)}
+        </div>
+        <div class="st-item-sub">Имя компьютера: <code>${escapeHTML(device.hostname || '—')}</code></div>
+        <div class="st-item-sub">${escapeHTML([device.os, device.architecture, device.app_version].filter(Boolean).join(' · ') || 'Параметры системы не указаны')}</div>
+        <div class="st-item-sub">Последняя активность: ${escapeHTML(device.last_seen ? formatCreated(device.last_seen) : 'ещё не подключался')}</div>
+        ${device.status !== 'revoked' ? `
+          <div class="st-device-rename">
+            <input class="st-device-name" id="st-device-name-${escapeHTML(device.device_id)}" maxlength="80" value="${escapeHTML(device.name)}" aria-label="Название устройства">
+            <button type="button" class="st-btn" data-st="device-rename" data-id="${escapeHTML(device.device_id)}">Переименовать</button>
+          </div>
+          <div class="st-item-actions"><button type="button" class="st-btn danger" data-st="device-revoke" data-id="${escapeHTML(device.device_id)}">Отозвать доступ</button></div>
+        ` : ''}
+      </article>`).join('');
+    box.innerHTML = `
+      <article class="card st-item">
+        <div class="st-item-head"><span class="st-item-title">Подключение нового устройства</span></div>
+        <div class="st-item-sub">Создайте одноразовый ключ, вставьте его вместе с адресом Hub в Polaris Forge. Ключ действует 15 минут и используется один раз.</div>
+        <div class="st-item-actions"><button type="button" class="st-btn primary" data-st="device-create-key">Создать ключ подключения</button><button type="button" class="st-btn" data-st="devices-refresh">Обновить список</button></div>
+      </article>
+      ${rows || '<p class="st-empty">Пока нет подключённых устройств.</p>'}`;
+  }
+
+  function openDeviceTokenModal(result) {
+    const hubUrl = window.location.origin;
+    openModal(`
+      <div class="tk-head"><h3>Ключ подключения Polaris Forge</h3></div>
+      <p class="st-modal-hint">Скопируйте ключ и адрес Hub в настройки Polaris Forge. Ключ одноразовый, действует 15 минут и больше не будет показан.</p>
+      <label class="st-modal-label" for="sm-device-url">Адрес Polaris Hub</label>
+      <code class="st-code" id="sm-device-url">${escapeHTML(hubUrl)}</code>
+      <button type="button" class="tk-btn" data-sm="device-url-copy">Копировать адрес</button>
+      <label class="st-modal-label" for="sm-device-token">Одноразовый ключ</label>
+      <code class="st-code is-token" id="sm-device-token">${escapeHTML(result.token)}</code>
+      <div class="tk-actions"><div class="tk-actions-row">
+        <button type="button" class="tk-btn primary" data-sm="device-token-copy">Копировать ключ</button>
+        <button type="button" class="tk-btn" data-sm="close">Готово</button>
+      </div></div>`, async (action, btn) => {
+      if (action === 'close') { closeModal(); return; }
+      const value = action === 'device-url-copy' ? hubUrl : result.token;
+      if (action === 'device-url-copy' || action === 'device-token-copy') {
+        const ok = await copyText(value);
+        btn.textContent = ok ? 'Скопировано' : 'Выделите и скопируйте вручную';
       }
     });
   }
@@ -491,7 +566,7 @@ window.SettingsModule = (() => {
 
     switch (btn.dataset.st) {
       case 'tab':
-        tab = ['system', 'agent'].includes(btn.dataset.tab) ? btn.dataset.tab : 'mail';
+        tab = ['system', 'agent', 'devices'].includes(btn.dataset.tab) ? btn.dataset.tab : 'mail';
         renderShell();
         break;
       case 'mail-tab':
@@ -524,6 +599,35 @@ window.SettingsModule = (() => {
         break;
       case 'agent-copy-guide':
         notify((await copyText(AGENT_GUIDE())) ? 'Инструкция скопирована.' : 'Не удалось скопировать.', 'info');
+        break;
+      case 'devices-refresh':
+        await loadDevices();
+        break;
+      case 'device-create-key':
+        try {
+          const created = await api('/api/v1/devices/registration-token', 'POST');
+          openDeviceTokenModal(created);
+        } catch (err) { notify(err.message || 'Не удалось создать ключ подключения', 'error'); }
+        break;
+      case 'device-rename': {
+        const input = $(`st-device-name-${btn.dataset.id}`);
+        const name = input ? input.value.trim() : '';
+        if (!name) { notify('Укажи название устройства.', 'error'); break; }
+        try {
+          await api(`/api/v1/devices/${encodeURIComponent(btn.dataset.id)}`, 'PATCH', { name });
+          await loadDevices();
+          notify('Название устройства обновлено.', 'ok');
+        } catch (err) { notify(err.message || 'Не удалось переименовать устройство', 'error'); }
+        break;
+      }
+      case 'device-revoke':
+        if (await askConfirm('Отозвать доступ этого устройства? Его постоянный токен перестанет работать.')) {
+          try {
+            await api(`/api/v1/devices/${encodeURIComponent(btn.dataset.id)}`, 'DELETE');
+            await loadDevices();
+            notify('Доступ устройства отозван.', 'ok');
+          } catch (err) { notify(err.message || 'Не удалось отозвать доступ', 'error'); }
+        }
         break;
       case 'acc-toggle':
         await act(() => api(`/api/mail/accounts/${id}`, 'PATCH', { enabled: btn.dataset.enabled === '1' }));
@@ -575,7 +679,9 @@ window.SettingsModule = (() => {
     load();
     timer = setInterval(() => {
       if (!isLive()) { clearInterval(timer); timer = null; return; }
-      if (!document.hidden && passwordEditId === null && !overlayEl) load();
+      if (!document.hidden && passwordEditId === null && !overlayEl) {
+        if (tab === 'devices') loadDevices(); else if (tab === 'agent') loadAgent(); else if (tab === 'mail') load();
+      }
     }, REFRESH_MS);
   }
 

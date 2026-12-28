@@ -332,3 +332,28 @@
   padding: 12px 20px 20px;
   border-top: 1px solid var(--border-soft);
 }
+/* ─── Polaris: connected devices ─── */
+.st-device-rename {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.st-device-name {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 8px 11px;
+  color: var(--text);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-soft);
+  border-radius: 9px;
+  font: inherit;
+}
+.st-modal-label {
+  display: block;
+  margin: 12px 0 6px;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+}
