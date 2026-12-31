@@ -143,7 +143,7 @@ class StoryService:
     def list_stories(self, *, published_only: bool, project_id: str | None = None) -> list[dict[str, Any]]:
         return repository.list_stories(published_only=published_only, project_id=project_id)
 
-    def create_project(self, name: str, theme: str) -> dict[str, Any]:
+    def create_project(self, name: str, theme: str, parent_id: str | None = None) -> dict[str, Any]:
         project_name = str(name or "").strip()
         if (
             not project_name
@@ -155,6 +155,9 @@ class StoryService:
         if theme not in THEMES:
             raise StoryServiceError(422, "Выберите одну из доступных тем оформления")
 
+        if parent_id and repository.get_project(parent_id) is None:
+            raise StoryServiceError(404, "Родительская папка не найдена")
+
         core = self._ensure_storage()
         project_id = str(uuid.uuid4())
         try:
@@ -163,6 +166,7 @@ class StoryService:
                 project_name,
                 theme,
                 f"projects/{project_name}--{project_id[:8]}",
+                parent_id,
             )
         except sqlite3.IntegrityError:
             raise StoryServiceError(409, "Папка с таким названием уже существует") from None

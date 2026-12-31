@@ -36,6 +36,7 @@ class StoryUpdate(BaseModel):
 class ProjectInput(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     theme: str
+    parent_id: str | None = None
 
 
 class ReaderInput(BaseModel):
@@ -88,7 +89,7 @@ def _run(fn, *args, **kwargs):
 
 
 def _project_payload(project: dict) -> dict:
-    return {key: project[key] for key in ("id", "name", "theme", "created_at", "story_count") if key in project}
+    return {key: project[key] for key in ("id", "name", "theme", "created_at", "story_count", "parent_id") if key in project}
 
 
 def _story_payload(story: dict, *, include_body: bool = False) -> dict:
@@ -142,7 +143,7 @@ def list_projects(user: TelegramWebAppUser | None = Depends(require_story_access
 def create_project(body: ProjectInput = Body(...), _user: TelegramWebAppUser | None = Depends(require_admin)):
     if body.theme not in THEMES:
         raise HTTPException(status_code=422, detail="Выберите одну из доступных тем оформления")
-    project = _run(get_story_service().create_project, body.name, body.theme)
+    project = _run(get_story_service().create_project, body.name, body.theme, body.parent_id)
     return {"success": True, "data": _project_payload(project)}
 
 

@@ -12,14 +12,13 @@ window.StoryModule = (() => {
   let readers = [];
   let editing = false;
   let showingReaders = false;
-  let showingProjects = false;
+  let modal = '';
+  let dirty = false;
   let pendingQuote = { quote: '', prefix: '', suffix: '' };
   let error = '';
   let success = '';
   let commentOpen = false;
   let editorMenuOpen = false;
-  let editorLongPressed = false;
-  let editorPressTimer = null;
   let accessOpen = false;
   let draft = null;
   let busy = false;
@@ -130,6 +129,8 @@ window.StoryModule = (() => {
         ? (await api(`/api/stories/${encodeURIComponent(storyId)}/comments`)).comments || []
         : [];
       editing = startEditing;
+      dirty = false;
+      editorMenuOpen = false;
       draft = { title: activeStory.title, body: activeStory.body, project_id: activeStory.project_id, published: activeStory.published };
       accessOpen = false;
       error = '';
@@ -163,9 +164,9 @@ window.StoryModule = (() => {
       </button>`).join('')}</div>`;
   }
 
-  function folderList() {
-    if (!projects.length) return '<article class="card story-empty">Папок пока нет. Создайте первую.</article>';
-    return `<div class="story-folder-list">${projects.map((project) => `
+  function folderList(list) {
+    if (!list.length) return '<article class="card story-empty">Папок пока нет.</article>';
+    return `<div class="story-folder-list">${list.map((project) => `
       <button class="card story-folder-row" type="button" data-folder="${escapeHTML(project.id)}">
         <span class="story-folder-row-icon" aria-hidden="true">▰</span>
         <span class="story-folder-row-copy"><strong>${escapeHTML(project.name)}</strong><small>${escapeHTML(project.story_count || 0)} файлов · ${escapeHTML(themeLabel(project.theme))}</small></span>
@@ -195,54 +196,47 @@ window.StoryModule = (() => {
       </option>`).join('');
   }
 
-  function projectPanel() {
-    return `<section class="card story-projects">
-      <div class="story-detail-head">
-        <div><h1>Папки проектов</h1><p class="story-muted">У каждой папки своя тема читателя. Папок можно создавать сколько угодно.</p></div>
-        <button class="small-button" type="button" data-action="back">К историям</button>
-      </div>
-      ${error ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}
-      <form class="story-project-form" id="story-project-form">
-        <label class="story-field">Название папки
-          <input class="st-input" name="name" maxlength="80" required placeholder="Протокол Альфа" />
-        </label>
-        <label class="story-field">Оформление читателя
-          <select class="st-input" name="theme">
-            <option value="protocol_alpha">Протокол Альфа · футуристичное</option>
-            <option value="architect">Архитекторы · бумажное</option>
-          </select>
-        </label>
-        <button class="tk-btn primary" type="submit">Создать папку</button>
-      </form>
-      <div class="story-project-list">${projects.map((project) => `
-        <article class="story-project-item">
-          <strong>${escapeHTML(project.name)}</strong>
-          <span>${escapeHTML(themeLabel(project.theme))} · ${escapeHTML(project.story_count || 0)} историй</span>
-        </article>`).join('')}</div>
-    </section>`;
+  const folderById = (id) => projects.find((p) => p.id === id);
+
+  function fab() {
+    if (!isAdmin) return '';
+    const item = (action, icon, label) => `<div class="fm-fab-item"><span class="fm-fab-label">${label}</span><button type="button" class="fm-fab-btn" data-action="${action}" aria-label="${label}">${icon}</button></div>`;
+    return `<div class="fm-fab-backdrop" data-action="fab-toggle"></div><div class="fm-fab"><div class="fm-fab-menu">
+      ${selectedProjectId ? item('new', '📄', 'Создать файл') : ''}${item('new-folder', '📁', 'Новая папка')}
+      </div><button type="button" class="fm-fab-main" data-action="fab-toggle" aria-label="Действия"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>`;
+  }
+
+  function createModal() {
+    if (!modal) return '';
+    const isFolder = modal === 'folder';
+    return `<div class="story-access-overlay" data-action="modal-close">
+      <form class="story-access-modal card" id="story-create-form">
+        <h2>${isFolder ? 'Новая папка' : 'Новый файл'}</h2>
+        ${error ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}
+        <input class="st-input" name="name" required maxlength="${isFolder ? 80 : 160}" placeholder="Название" />
+        ${isFolder ? '<select class="st-input" name="theme" aria-label="Оформление читателя"><option value="architect">Архитекторы · бумажное</option><option value="protocol_alpha">Протокол Альфа · футуристичное</option></select>' : ''}
+        <div class="story-access-modal-actions"><button type="button" class="tk-btn" data-action="modal-close">Отмена</button><button type="submit" class="tk-btn primary">Создать</button></div>
+      </form></div>`;
   }
 
   function editor() {
-    const story = draft || activeStory || { title: '', body: '', project_id: selectedProjectId, published: false };
-    return `
-      <form class="card story-editor" id="story-editor">
-        <div class="story-editor-top"><span class="story-file-type">MARKDOWN · .md</span><button class="small-button" type="button" data-action="editor-menu">⋯</button></div>
-        ${editorMenuOpen ? '<div class="story-editor-menu"><button type="button" data-action="save">Сохранить</button></div>' : ''}
-        <label class="story-field">Папка проекта
-          <select class="st-input" name="project_id" required>${projectOptions(story.project_id)}</select>
-        </label>
-        <label class="story-field">Название
-          <input class="st-input" name="title" maxlength="160" required value="${escapeHTML(story.title)}" />
-        </label>
-        <label class="story-field">Текст
-          <textarea class="st-input story-editor-body" name="body" maxlength="200000" required>${escapeHTML(story.body)}</textarea>
-        </label>
-        <label class="story-check"><input name="published" type="checkbox" ${story.published ? 'checked' : ''} /> Опубликована для друзей</label>
-        <div class="story-actions">
-          <button class="tk-btn primary" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Сохраняю…' : 'Сохранить'}</button>
-          <button class="tk-btn" type="button" data-action="cancel-edit">Отмена</button>
-        </div>
-      </form>`;
+    return `<form class="story-editor" id="story-editor">
+      <input class="story-editor-title" name="title" maxlength="160" required placeholder="Название" aria-label="Название" value="${escapeHTML(draft.title)}" />
+      ${error ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}
+      <textarea class="story-editor-body" name="body" maxlength="200000" required placeholder="Текст (Markdown)" aria-label="Текст">${escapeHTML(draft.body)}</textarea>
+    </form>`;
+  }
+
+  function fitEditor() {
+    const el = container?.querySelector('.story-editor');
+    if (!el) return;
+    const vv = window.visualViewport;
+    const top = Math.max(document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0, vv?.offsetTop || 0);
+    const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+    el.style.top = `${top}px`;
+    el.style.height = `${Math.max(120, bottom - top)}px`;
+    const island = container.querySelector('.story-island-wrap');
+    if (island) island.style.bottom = `${Math.max(0, window.innerHeight - bottom) + 16}px`;
   }
 
   function readerPanel() {
@@ -275,12 +269,12 @@ window.StoryModule = (() => {
           <button class="small-button" type="button" data-action="back">← К историям</button>
         </div>
         ${isAdmin && success ? `<p class="story-success">${escapeHTML(success)}</p>` : ''}
-        <article class="card story-reading ${activeStory.project_theme === 'protocol_alpha' ? 'story-theme-protocol' : 'story-theme-paper'}">
-          <p class="story-project-caption">${escapeHTML(activeStory.project_name)} · ${escapeHTML(themeLabel(activeStory.project_theme))}</p>
+        <article class="card story-reading ${activeStory?.project_theme === 'protocol_alpha' ? 'story-theme-protocol' : 'story-theme-paper'}">
+          <p class="story-project-caption">${escapeHTML(activeStory?.project_name || '')} · ${escapeHTML(themeLabel(activeStory?.project_theme))}</p>
           <h1>${escapeHTML(visibleStory.title)}</h1>
           <div class="story-content">${markdownHTML(visibleStory.body)}</div>
         </article>
-        ${isAdmin ? activeStory.can_view_comments ? renderComments() : '<p class="story-muted">Комментарии видны только автору этой истории.</p>' : `
+        ${isAdmin ? activeStory?.can_view_comments ? renderComments() : '<p class="story-muted">Комментарии видны только автору этой истории.</p>' : `
           <section class="card story-comment-form-wrap" ${commentOpen ? '' : 'hidden'}>
             <h2>Оставить комментарий</h2>
             ${success ? `<p class="story-success">${escapeHTML(success)}</p>` : ''}
@@ -296,13 +290,17 @@ window.StoryModule = (() => {
 
   function storyIsland() {
     if (!isAdmin) return '';
+    const mode = (name, on, label) => `<button type="button" role="menuitemradio" aria-checked="${on}" data-action="${name}">${label}<span>${on ? '✓' : ''}</span></button>`;
     return `<div class="story-island-wrap">
       ${editorMenuOpen ? `<div class="story-island-menu" role="menu">
-        ${isAdmin ? '<button type="button" data-action="island-save">Сохранить</button>' : ''}
-        <button type="button" data-action="island-toggle">Режим ${editing ? 'чтения' : 'редактора'}</button>
-        ${isAdmin ? '<button type="button" data-action="island-access">Доступ</button><button type="button" class="is-danger" data-action="island-delete">Удалить файл</button>' : ''}
+        <small>Режим</small>${mode('mode-read', !editing, 'Чтение')}${mode('mode-edit', editing, 'Редактор')}
+        <hr />
+        ${editing ? '<button type="button" data-action="island-save">Сохранить</button>' : ''}
+        <button type="button" data-action="island-access">Доступ</button>
+        <button type="button" data-action="back">Назад в папку</button>
+        ${activeStory ? '<button type="button" class="is-danger" data-action="island-delete">Удалить файл</button>' : ''}
       </div>` : ''}
-      <button class="story-island" type="button" data-action="island-toggle" aria-label="Переключить режим"><span class="story-island-dot"></span><span>${editing ? 'Редактор' : 'Чтение'}</span><span class="story-island-caret">⌃</span></button>
+      <button class="story-island ${dirty ? 'is-dirty' : ''}" type="button" data-action="island-menu" aria-expanded="${editorMenuOpen}"><span class="story-island-dot"></span><span>${busy ? 'Сохраняю…' : dirty ? 'Не сохранено' : editing ? 'Редактор' : 'Чтение'}</span><span class="story-island-caret">⌃</span></button>
     </div>`;
   }
 
@@ -321,7 +319,11 @@ window.StoryModule = (() => {
 
   function render() {
     if (!container) return;
-    const content = activeStory
+    const folder = folderById(selectedProjectId);
+    const children = projects.filter((p) => (p.parent_id || '') === selectedProjectId);
+    const listing = !selectedProjectId ? folderList(children)
+      : `${children.length ? folderList(children) : ''}${stories.length || !children.length ? storyList() : ''}`;
+    const content = activeStory || editing
       ? renderDetail()
       : showingReaders && isAdmin
         ? `<section class="card story-access">
@@ -333,25 +335,19 @@ window.StoryModule = (() => {
             </form>
             ${readerPanel()}
           </section>`
-        : showingProjects && isAdmin
-          ? projectPanel()
-        : `<header class="story-toolbar" data-folder-view="${selectedProjectId ? 'open' : 'root'}">
-            <div><p class="kicker">Story</p><h1>${selectedProjectId ? escapeHTML(projects.find((project) => project.id === selectedProjectId)?.name || '') : 'Папки'}</h1></div>
-            <div class="story-toolbar-controls">
-              ${selectedProjectId && !isAdmin ? '<button class="small-button" type="button" data-action="folder-back">← Папки</button>' : ''}
-              ${isAdmin ? `<div class="story-actions">
-                ${selectedProjectId ? '<button class="small-button" type="button" data-action="folder-back">← Папки</button>' : ''}
-                <button class="small-button" type="button" data-action="access">Доступ</button>
-                <button class="small-button" type="button" data-action="projects">＋ Папка</button>
-                <button class="small-button primary" type="button" data-action="new">Создать файл</button>
-              </div>` : ''}
+        : `<header class="story-toolbar">
+            <div><p class="kicker">Story</p><h1>${escapeHTML(folder?.name || 'Папки')}</h1></div>
+            <div class="story-actions">
+              ${selectedProjectId ? '<button class="small-button" type="button" data-action="folder-back">← Назад</button>' : ''}
+              ${isAdmin ? '<button class="small-button" type="button" data-action="access">Доступ</button>' : ''}
             </div>
           </header>
-          ${error ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}
+          ${error && !modal ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}
           ${success ? `<p class="story-success">${escapeHTML(success)}</p>` : ''}
-          ${editing ? editor() : selectedProjectId ? storyList() : folderList()}`;
+          ${listing}${fab()}${createModal()}`;
     container.innerHTML = `${error && (activeStory || showingReaders) ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}${content}${pendingQuote.quote && activeStory && !activeStory.can_view_comments ? '<button class="story-selection-comment" type="button" data-action="comment-open" aria-label="Оставить комментарий">▤</button>' : ''}`;
     markCommentQuotes();
+    fitEditor();
   }
 
   function selectionChanged() {
@@ -359,7 +355,7 @@ window.StoryModule = (() => {
     const rawText = selected?.toString() || '';
     const text = rawText.trim();
     const content = container?.querySelector('.story-content');
-    if (!text || !content || !selected.rangeCount) return;
+    if (!text || !content || !activeStory || !selected.rangeCount) return;
     const range = selected.getRangeAt(0);
     if (!content.contains(range.startContainer) || !content.contains(range.endContainer)) return;
     const before = document.createRange();
@@ -401,50 +397,53 @@ window.StoryModule = (() => {
     const form = event.target;
     if (form.id === 'story-editor') {
       event.preventDefault();
-      const formData = new FormData(form);
-      const payload = {
-        title: String(formData.get('title') || '').trim(),
-        body: String(formData.get('body') || ''),
-        project_id: String(formData.get('project_id') || ''),
-        published: formData.has('published'),
-      };
-      draft = { ...payload };
+      if (busy) return;
+      const payload = { ...draft, title: draft.title.trim() };
       busy = true;
-      success = '';
+      error = '';
       render();
       try {
         const result = activeStory
           ? await api(`/api/stories/${encodeURIComponent(activeStory.id)}`, 'PATCH', payload)
           : await api('/api/stories', 'POST', payload);
         activeStory = result;
+        dirty = false;
         success = result.storage_warning || '';
-        selectedProjectId = result.project_id || payload.project_id;
-        editing = false;
         await loadStories();
-        if (container?.isConnected) await openStory(result.id, false);
+        if (container?.isConnected) await openStory(result.id, true);
       } catch (err) {
-        setError(err.message || 'Не удалось сохранить историю');
+        error = err.message || 'Не удалось сохранить историю';
       } finally {
         busy = false;
         if (container?.isConnected) render();
       }
       return;
     }
-    if (form.id === 'story-project-form') {
+    if (form.id === 'story-create-form') {
       event.preventDefault();
-      const formData = new FormData(form);
+      const data = new FormData(form);
+      const name = String(data.get('name') || '').trim();
+      if (!name || busy) return;
+      if (modal === 'file') {
+        modal = '';
+        activeStory = null;
+        comments = [];
+        editing = true;
+        dirty = true;
+        error = '';
+        draft = { title: name, body: '', project_id: selectedProjectId, published: false };
+        render();
+        container.querySelector('.story-editor-body')?.focus();
+        return;
+      }
       busy = true;
       try {
-        const project = await api('/api/stories/projects', 'POST', {
-          name: String(formData.get('name') || '').trim(),
-          theme: String(formData.get('theme') || ''),
-        });
-        selectedProjectId = project.id;
-        showingProjects = false;
+        await api('/api/stories/projects', 'POST', { name, theme: String(data.get('theme')), parent_id: selectedProjectId || null });
+        modal = '';
         error = '';
         await loadWorkspace();
       } catch (err) {
-        setError(err.message || 'Не удалось создать папку проекта');
+        setError(err.message || 'Не удалось создать папку');
       } finally {
         busy = false;
       }
@@ -512,45 +511,46 @@ window.StoryModule = (() => {
       return;
     }
     const action = target.dataset.action;
-    if (action === 'island-toggle' && editorLongPressed) {
-      editorLongPressed = false;
+    if (action === 'fab-toggle') {
+      container.querySelector('.fm-fab')?.classList.toggle('is-open');
+      container.querySelector('.fm-fab-backdrop')?.classList.toggle('is-open');
       return;
     }
+    if (action === 'modal-close' && target.classList.contains('story-access-overlay') && event.target !== target) return;
+    if ((action === 'back' || action === 'folder-back') && dirty && !window.confirm('Выйти без сохранения?')) return;
     if (action === 'back') {
       activeStory = null;
       editing = false;
+      dirty = false;
+      editorMenuOpen = false;
       showingReaders = false;
-      showingProjects = false;
       pendingQuote = { quote: '', prefix: '', suffix: '' };
       error = '';
       success = '';
       await loadStories();
     } else if (action === 'folder-back') {
-      selectedProjectId = '';
-      activeStory = null;
-      editing = false;
-      showingProjects = false;
+      selectedProjectId = folderById(selectedProjectId)?.parent_id || '';
       error = '';
       await loadStories();
-    } else if (action === 'new') {
-      activeStory = null;
-      editing = true;
-      draft = { title: '', body: '', project_id: selectedProjectId, published: false };
+    } else if (action === 'new' || action === 'new-folder') {
+      modal = action === 'new' ? 'file' : 'folder';
       error = '';
-      success = '';
       render();
-    } else if (action === 'island-toggle') {
-      if (editing) {
-        const form = container.querySelector('#story-editor');
-        if (form) {
-          const data = new FormData(form);
-          draft = { title: String(data.get('title') || ''), body: String(data.get('body') || ''), project_id: String(data.get('project_id') || selectedProjectId), published: data.has('published') };
-        }
-      }
-      editing = !editing;
+      container.querySelector('#story-create-form input')?.focus();
+    } else if (action === 'modal-close') {
+      modal = '';
+      error = '';
+      render();
+    } else if (action === 'island-menu') {
+      editorMenuOpen = !editorMenuOpen;
+      render();
+    } else if (action === 'mode-read' || action === 'mode-edit') {
+      editing = action === 'mode-edit';
       editorMenuOpen = false;
       render();
     } else if (action === 'island-save') {
+      editorMenuOpen = false;
+      render();
       container.querySelector('#story-editor')?.requestSubmit();
     } else if (action === 'island-access') {
       accessOpen = true;
@@ -601,7 +601,7 @@ window.StoryModule = (() => {
       activeStory = null;
       editing = false;
       showingReaders = false;
-      showingProjects = true;
+      modal = '';
       error = '';
       render();
     } else if (action === 'toggle-publish' && activeStory) {
@@ -637,7 +637,7 @@ window.StoryModule = (() => {
     if (event.target.id !== 'story-project-filter') return;
     selectedProjectId = event.target.value;
     activeStory = null;
-    showingProjects = false;
+    modal = '';
     error = '';
     render();
     loadStories();
@@ -653,24 +653,29 @@ window.StoryModule = (() => {
       container.addEventListener('click', onClick);
       container.addEventListener('submit', onSubmit);
       container.addEventListener('change', onChange);
-      container.addEventListener('pointerdown', (event) => {
-        if (!event.target.closest('.story-island')) return;
-        editorPressTimer = window.setTimeout(() => {
-          editorLongPressed = true;
-          editorMenuOpen = true;
-          render();
-        }, 480);
+      container.addEventListener('input', (event) => {
+        const field = event.target;
+        if (!field.closest('#story-editor')) return;
+        draft = { ...draft, [field.name]: field.value };
+        dirty = true;
+        const island = container.querySelector('.story-island');
+        island?.classList.add('is-dirty');
+        if (island) island.children[1].textContent = 'Не сохранено';
       });
-      const clearPress = () => { if (editorPressTimer) window.clearTimeout(editorPressTimer); editorPressTimer = null; };
-      container.addEventListener('pointerup', clearPress);
-      container.addEventListener('pointercancel', clearPress);
+      container.addEventListener('keydown', (event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && editing) {
+          event.preventDefault();
+          container.querySelector('#story-editor')?.requestSubmit();
+        }
+      });
     }
     activeStory = null;
     editing = false;
     commentOpen = false;
     editorMenuOpen = false;
+    dirty = false;
     showingReaders = false;
-    showingProjects = false;
+    modal = '';
     error = '';
     success = '';
     render();
@@ -684,5 +689,8 @@ window.StoryModule = (() => {
   }
 
   document.addEventListener('selectionchange', selectionChanged);
+  window.visualViewport?.addEventListener('resize', fitEditor);
+  window.visualViewport?.addEventListener('scroll', fitEditor);
+  window.addEventListener('resize', fitEditor);
   return { init, leave };
 })();

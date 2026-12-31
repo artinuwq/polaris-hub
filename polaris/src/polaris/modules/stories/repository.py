@@ -69,12 +69,14 @@ def get_project(project_id: str) -> dict[str, Any] | None:
     return dict(row) if row else None
 
 
-def create_project(project_id: str, name: str, theme: str, folder_key: str) -> dict[str, Any]:
+def create_project(project_id: str, name: str, theme: str, folder_key: str, parent_id: str | None = None) -> dict[str, Any]:
     with get_db() as conn:
         conn.execute(
             "INSERT INTO story_projects (id, name, theme, folder_key, created_at) VALUES (?, ?, ?, ?, ?)",
             (project_id, name, theme, folder_key, _now()),
         )
+        if parent_id:
+            conn.execute("INSERT INTO story_folder_links (project_id, parent_id) VALUES (?, ?)", (project_id, parent_id))
     project = get_project(project_id)
     assert project is not None
     return project
@@ -82,6 +84,7 @@ def create_project(project_id: str, name: str, theme: str, folder_key: str) -> d
 
 def delete_project(project_id: str) -> bool:
     with get_db() as conn:
+        conn.execute("DELETE FROM story_folder_links WHERE project_id = ?", (project_id,))
         return conn.execute("DELETE FROM story_projects WHERE id = ?", (project_id,)).rowcount > 0
 
 
@@ -89,13 +92,24 @@ def list_projects(*, published_only: bool) -> list[dict[str, Any]]:
     published_filter = "AND s.published = 1" if published_only else ""
     with get_db() as conn:
         rows = conn.execute(
-            f"""SELECT p.id, p.name, p.theme, p.created_at, COUNT(s.id) AS story_count
+            f"""SELECT p.id, p.name, p.theme, p.created_at, l.parent_id, COUNT(s.id) AS story_count
                 FROM story_projects p LEFT JOIN stories s ON s.project_id = p.id {published_filter}
+                LEFT JOIN story_folder_links l ON l.project_id = p.id
                 GROUP BY p.id
-                {"HAVING COUNT(s.id) > 0" if published_only else ""}
                 ORDER BY p.created_at, p.name"""
         ).fetchall()
-    return [dict(row) for row in rows]
+    projects = [dict(row) for row in rows]
+    if not published_only:
+        return projects
+    # читателю видны папки с опубликованным и все их родители
+    parents = {p["id"]: p["parent_id"] for p in projects}
+    visible: set[str] = set()
+    for project in projects:
+        current = project["id"] if project["story_count"] else None
+        while current and current not in visible:
+            visible.add(current)
+            current = parents.get(current)
+    return [p for p in projects if p["id"] in visible]
 
 
 def list_stories(*, published_only: bool, project_id: str | None = None) -> list[dict[str, Any]]:
