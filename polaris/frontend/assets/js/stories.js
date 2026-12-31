@@ -95,9 +95,7 @@ window.StoryModule = (() => {
     try {
       const result = await api('/api/stories/projects');
       projects = result.projects || [];
-      if (!projects.some((project) => project.id === selectedProjectId)) {
-        selectedProjectId = projects[0]?.id || '';
-      }
+      if (selectedProjectId && !projects.some((project) => project.id === selectedProjectId)) selectedProjectId = '';
       error = '';
       return true;
     } catch (err) {
@@ -162,6 +160,16 @@ window.StoryModule = (() => {
       <button class="card story-list-item" type="button" data-story="${escapeHTML(story.id)}">
         <span class="story-list-title">${escapeHTML(story.title)}</span>
         <span class="story-list-meta">${story.published ? 'Опубликовано' : 'Черновик'}${story.updated_at ? ` · ${escapeHTML(formatDate(story.updated_at))}` : ''}</span>
+      </button>`).join('')}</div>`;
+  }
+
+  function folderList() {
+    if (!projects.length) return '<article class="card story-empty">Папок пока нет. Создайте первую.</article>';
+    return `<div class="story-folder-list">${projects.map((project) => `
+      <button class="card story-folder-row" type="button" data-folder="${escapeHTML(project.id)}">
+        <span class="story-folder-row-icon" aria-hidden="true">▰</span>
+        <span class="story-folder-row-copy"><strong>${escapeHTML(project.name)}</strong><small>${escapeHTML(project.story_count || 0)} файлов · ${escapeHTML(themeLabel(project.theme))}</small></span>
+        <span class="story-folder-row-arrow" aria-hidden="true">›</span>
       </button>`).join('')}</div>`;
   }
 
@@ -327,10 +335,12 @@ window.StoryModule = (() => {
           </section>`
         : showingProjects && isAdmin
           ? projectPanel()
-        : `<header class="story-toolbar">
-            <div><p class="kicker">Story</p><h1>${escapeHTML(projects.find((project) => project.id === selectedProjectId)?.name || 'Истории')}</h1></div>
+        : `<header class="story-toolbar" data-folder-view="${selectedProjectId ? 'open' : 'root'}">
+            <div><p class="kicker">Story</p><h1>${selectedProjectId ? escapeHTML(projects.find((project) => project.id === selectedProjectId)?.name || '') : 'Папки'}</h1></div>
             <div class="story-toolbar-controls">
+              ${selectedProjectId && !isAdmin ? '<button class="small-button" type="button" data-action="folder-back">← Папки</button>' : ''}
               ${isAdmin ? `<div class="story-actions">
+                ${selectedProjectId ? '<button class="small-button" type="button" data-action="folder-back">← Папки</button>' : ''}
                 <button class="small-button" type="button" data-action="access">Доступ</button>
                 <button class="small-button" type="button" data-action="projects">＋ Папка</button>
                 <button class="small-button primary" type="button" data-action="new">Создать файл</button>
@@ -339,8 +349,7 @@ window.StoryModule = (() => {
           </header>
           ${error ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}
           ${success ? `<p class="story-success">${escapeHTML(success)}</p>` : ''}
-          ${editing ? editor() : storyList()}
-          ${!activeStory && !editing && !showingReaders && !showingProjects ? `<nav class="story-folder-dock" aria-label="Папки Story">${projects.map((project) => `<button type="button" class="story-folder-tab ${project.id === selectedProjectId ? 'is-active' : ''}" data-folder="${escapeHTML(project.id)}"><span class="story-folder-icon">▰</span><span>${escapeHTML(project.name)}</span></button>`).join('')}</nav>` : ''}`;
+          ${editing ? editor() : selectedProjectId ? storyList() : folderList()}`;
     container.innerHTML = `${error && (activeStory || showingReaders) ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}${content}${pendingQuote.quote && activeStory && !activeStory.can_view_comments ? '<button class="story-selection-comment" type="button" data-action="comment-open" aria-label="Оставить комментарий">▤</button>' : ''}`;
     markCommentQuotes();
   }
@@ -516,6 +525,13 @@ window.StoryModule = (() => {
       error = '';
       success = '';
       await loadStories();
+    } else if (action === 'folder-back') {
+      selectedProjectId = '';
+      activeStory = null;
+      editing = false;
+      showingProjects = false;
+      error = '';
+      await loadStories();
     } else if (action === 'new') {
       activeStory = null;
       editing = true;
@@ -631,6 +647,7 @@ window.StoryModule = (() => {
     container = document.getElementById(elementId);
     isAdmin = admin === true;
     if (!container) return;
+    selectedProjectId = '';
     if (boundTo !== container) {
       boundTo = container;
       container.addEventListener('click', onClick);
