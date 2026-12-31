@@ -47,6 +47,10 @@ curl -fsSL https://raw.githubusercontent.com/artinuwq/polaris-hub/main/uninstall
 - Frontend: Mini App HTML/CSS/JS
 - Data: SQLite + миграции
 
+## Истории
+
+Владелец может публиковать рассказы и выдавать друзьям ограниченный доступ по Telegram ID. Комментарии к выделенным фрагментам видны только владельцу. Подробнее: [docs/stories.md](docs/stories.md).
+
 ## Резервные копии
 
 `python scripts/backup.py export --encrypt` / `inspect` / `restore` / `rollback` — см. [../docs/backup.md](../docs/backup.md). Архив конфиденциален.

@@ -94,6 +94,8 @@
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5V20a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"></path></svg>',
     image:
       '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="9" cy="10" r="1.6"></circle><path d="m4 18 5-5 4 4 3-3 4 4"></path></svg>',
+    book:
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22z"></path><path d="M4 5.5v14A2.5 2.5 0 0 1 6.5 17H20M8 7h8M8 11h7"></path></svg>',
     folder:
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"></path></svg>',
     database:
@@ -123,8 +125,9 @@
     { id: 'email', label: 'Почта', subtitle: 'Почта из всех ящиков', icon: 'mail' },
     { id: 'athena', label: 'Athena', subtitle: 'Интеллектуальный помощник', icon: 'athena' },
     { id: 'home', label: 'Умный дом', subtitle: 'Home Assistant', icon: 'home' },
-    { id: 'meme', label: 'Polaris Meme', subtitle: 'Картинки для inline-поиска в Telegram', icon: 'image' },
     { id: 'files', label: 'Файлы', subtitle: 'Папки и файлы Storage', icon: 'folder' },
+    { id: 'story', label: 'Story', subtitle: 'Истории и комментарии', icon: 'book', group: 'Other' },
+    { id: 'meme', label: 'Meme', subtitle: 'Картинки для inline-поиска в Telegram', icon: 'image', group: 'Other' },
     { id: 'storage', label: 'Хранилище', subtitle: 'Файлы, S3 и ключи доступа', icon: 'database', footer: true },
     { id: 'settings', label: 'Настройки', subtitle: 'Почта и обновление', icon: 'settings', footer: true },
   ];
@@ -135,6 +138,7 @@
     authDenied: false, // true — доступа нет (а не просто сбой связи)
     authMode: '',
     authMessage: 'Проверяю доступ…',
+    isAdmin: null,
     user: null,
     currentView: 'attention',
     drawerOpen: false,
@@ -192,6 +196,12 @@
 
   function getViewMeta(viewId) {
     return NAV_ITEMS.find((item) => item.id === viewId) || NAV_ITEMS[0];
+  }
+
+  function visibleNavItems() {
+    if (!state.authChecked || state.isAdmin) return NAV_ITEMS;
+    if (!state.authenticated) return [];
+    return NAV_ITEMS.filter((item) => item.id === 'story');
   }
 
   function updateTopbar() {
@@ -314,6 +324,7 @@
   }
 
   function setView(viewId) {
+    if (state.authChecked && !visibleNavItems().some((item) => item.id === viewId)) return;
     state.currentView = viewId;
     closeDrawer();
     closeSearch();
@@ -339,7 +350,6 @@
     if (viewId === 'servers' && window.ServersModule) {
       window.ServersModule.init('servers-container');
     }
-
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -398,11 +408,20 @@
   }
 
   function renderDrawer() {
-    const primary = NAV_ITEMS.filter((item) => !item.footer);
-    const footer = NAV_ITEMS.filter((item) => item.footer);
+    const items = visibleNavItems();
+    const primary = items.filter((item) => !item.footer);
+    const footer = items.filter((item) => item.footer);
+    let group = '';
+    const primaryMarkup = primary.map((item) => {
+      const heading = item.group && item.group !== group
+        ? `<div class="drawer-section-label">${escapeHTML(item.group)}</div>`
+        : '';
+      group = item.group || '';
+      return `${heading}${drawerItemTemplate(item)}`;
+    });
 
     elements.drawerNav.innerHTML = [
-      ...primary.map((item) => drawerItemTemplate(item)),
+      ...primaryMarkup,
       footer.length ? '<div class="drawer-divider"></div>' : '',
       ...footer.map((item) => drawerItemTemplate(item)),
     ].join('');
@@ -558,6 +577,13 @@
       `;
     }
 
+    if (view.id === 'story') {
+      return `
+        ${renderNotice()}
+        <div id="story-container" class="story-page"></div>
+      `;
+    }
+
     if (view.id === 'files') {
       return `
         ${renderNotice()}
@@ -681,6 +707,7 @@
     if (state.currentView !== 'storage') window.StorageModule?.leave?.();
     if (state.currentView !== 'files') window.FilesModule?.leave?.();
     if (state.currentView !== 'meme') window.MemeModule?.leave?.();
+    if (state.currentView !== 'story') window.StoryModule?.leave?.();
 
     const mounts = {
       attention: ['HomeModule', 'home-container'],
@@ -689,10 +716,11 @@
       storage: ['StorageModule', 'storage-container'],
       files: ['FilesModule', 'files-container'],
       meme: ['MemeModule', 'meme-container'],
+      story: ['StoryModule', 'story-container'],
     };
     const mount = mounts[state.currentView];
     if (state.authenticated && mount && window[mount[0]]) {
-      window[mount[0]].init(mount[1]);
+      window[mount[0]].init(mount[1], state.isAdmin);
     }
   }
 
@@ -717,8 +745,7 @@
     const browserHelpTitle = state.authMode === 'browser' ? 'Скопировать ссылку' : 'Как открыть на ПК';
     const browserHelpAction = state.authMode === 'browser' ? 'copy-current-url' : 'browser-help';
 
-    return [
-      ...NAV_ITEMS.map((item) => ({
+    const items = visibleNavItems().map((item) => ({
         id: `view:${item.id}`,
         kind: 'Раздел',
         title: item.label,
@@ -726,8 +753,9 @@
         icon: item.icon,
         keywords: [item.label, item.subtitle, item.id],
         run: () => setView(item.id),
-        pinned: item.id === 'attention' || item.id === 'settings',
-      })),
+        pinned: item.id === 'attention' || item.id === 'settings' || item.id === 'story',
+      }));
+    if (state.isAdmin) items.push(
       {
         id: 'action:check-update',
         kind: 'Действие',
@@ -748,16 +776,18 @@
         run: () => runUpdate(),
         pinned: true,
       },
-      {
-        id: 'action:restart',
-        kind: 'Действие',
-        title: 'Перезапуск сервиса',
-        subtitle: '/restart',
-        icon: 'restart',
-        keywords: ['restart', 'service', 'reboot', 'systemd'],
-        run: () => runRestart(),
-        pinned: true,
-      },
+    );
+    if (state.isAdmin) items.push({
+      id: 'action:restart',
+      kind: 'Действие',
+      title: 'Перезапуск сервиса',
+      subtitle: '/restart',
+      icon: 'restart',
+      keywords: ['restart', 'service', 'reboot', 'systemd'],
+      run: () => runRestart(),
+      pinned: true,
+    });
+    items.push(
       {
         id: 'action:open-search',
         kind: 'Действие',
@@ -778,7 +808,8 @@
         run: () => handleAction(browserHelpAction),
         pinned: true,
       },
-    ];
+    );
+    return items;
   }
 
   function renderSearch() {
@@ -884,7 +915,7 @@
   async function checkUpdate() {
     state.update.loading = true;
     renderShell();
-    await loadUpdateStatus();
+    if (state.isAdmin) await loadUpdateStatus();
   }
 
   async function runUpdate() {
@@ -1047,7 +1078,7 @@
     const [route, fragment = ''] = path.split('#');
     const [section, ...rest] = route.split('/').filter(Boolean);
     const view = section === 'events' ? 'calendar' : section;
-    if (!NAV_ITEMS.some((item) => item.id === view)) return;
+    if (!visibleNavItems().some((item) => item.id === view)) return;
 
     setView(view);
     // модуль раздела создаётся при отрисовке — открываем запись следующим тактом
@@ -1066,6 +1097,8 @@
       const payload = await validateUser();
       state.authenticated = true;
       state.authChecked = true;
+      state.isAdmin = payload.data?.is_admin === true;
+      if (!state.isAdmin) state.currentView = 'story';
       state.authMode = normalizeAuthMode(payload.data?.auth || state.authMode);
       state.user = payload.user || payload.data || null;
       state.authMessage = payload.message || 'Доступ разрешен.';
@@ -1081,6 +1114,7 @@
     } catch (error) {
       state.authenticated = false;
       state.authChecked = true;
+      state.isAdmin = false;
       // нет учётных данных или сервер ответил 401/403 — доступа нет; всё остальное — просто сбой связи
       state.authDenied = !error.status || error.status === 401 || error.status === 403;
       state.authMessage = '';

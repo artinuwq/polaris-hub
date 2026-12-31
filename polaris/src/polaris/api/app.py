@@ -22,6 +22,8 @@ from polaris.modules.devices.api import router as devices_router
 from polaris.modules.todo.api import router as tasks_router
 from polaris.modules.attention.api import router as attention_router
 from polaris.modules.mail.api import router as mail_router
+from polaris.modules.stories import repository as stories_repository
+from polaris.modules.stories.api import router as stories_router
 import logging
 
 from polaris.shared.exceptions import AuthorizationError, PolarisError
@@ -132,10 +134,19 @@ def health():
 
 @app.post("/api/tg/auth")
 def tg_auth(body: TgAuthBody):
-    """Как в lumica: принять initData в JSON и проверить подпись."""
+    """Проверить Mini App и выдать полный либо ограниченный доступ к историям."""
     try:
-        user = _user_from_init_data(body.initData)
-        return _me_payload(user)
+        user = authenticate_webapp(
+            body.initData,
+            settings.telegram_bot_token,
+            admin_ids=settings.telegram_admin_ids,
+            require_admin=False,
+            max_age_seconds=settings.telegram_init_data_max_age,
+        )
+        is_admin = user.id in settings.telegram_admin_ids
+        if not is_admin and not stories_repository.has_reader_access(user.id):
+            raise AuthorizationError("Нет доступа: попросите владельца открыть доступ к историям")
+        return _me_payload(user, is_admin=is_admin)
     except AuthorizationError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
 
@@ -206,6 +217,7 @@ app.include_router(servers_agent_router)
 app.include_router(devices_router)
 app.include_router(attention_router)
 app.include_router(mail_router)
+app.include_router(stories_router)
 try:
     # Athena API не должна ронять весь сервис, если с ней что-то не так
     from polaris.modules.athena.api import admin_router as agent_router
@@ -248,7 +260,7 @@ except Exception:  # noqa: BLE001
 # ─── Helpers ───
 
 
-def _me_payload(user: TelegramWebAppUser | None) -> dict:
+def _me_payload(user: TelegramWebAppUser | None, *, is_admin: bool = True) -> dict:
     if user is None:
         return {
             "success": True,
@@ -262,7 +274,8 @@ def _me_payload(user: TelegramWebAppUser | None) -> dict:
         "message": f"Привет, {user.display_name}",
         "data": {
             "auth": "telegram",
-            "is_admin": True,
+            "is_admin": is_admin,
+            "can_read_stories": True,
             "id": user.id,
             "username": user.username,
             "first_name": user.first_name,

@@ -1,0 +1,393 @@
+window.StoryModule = (() => {
+  'use strict';
+
+  let container = null;
+  let boundTo = null;
+  let isAdmin = false;
+  let stories = [];
+  let activeStory = null;
+  let comments = [];
+  let readers = [];
+  let editing = false;
+  let showingReaders = false;
+  let pendingQuote = { quote: '', prefix: '', suffix: '' };
+  let error = '';
+  let success = '';
+  let busy = false;
+
+  const escapeHTML = (value) => String(value ?? '')
+    .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+
+  function headers() {
+    const result = { 'Content-Type': 'application/json' };
+    const initData = window.Telegram?.WebApp?.initData || '';
+    const token = localStorage.getItem('polaris_update_token') || '';
+    if (initData) result['X-Telegram-Init-Data'] = initData;
+    if (token) result['X-Polaris-Token'] = token;
+    return result;
+  }
+
+  async function api(path, method = 'GET', body = undefined) {
+    const options = { method, headers: headers(), cache: 'no-store' };
+    if (body !== undefined) options.body = JSON.stringify(body);
+    const response = await fetch(path, options);
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const detail = payload.detail || payload.message || `HTTP ${response.status}`;
+      throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+    }
+    return payload.data || {};
+  }
+
+  function formatDate(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime())
+      ? ''
+      : date.toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
+  }
+
+  function setError(message) {
+    error = message || '';
+    render();
+  }
+
+  async function loadStories() {
+    try {
+      const result = await api('/api/stories');
+      stories = result.stories || [];
+      error = '';
+    } catch (err) {
+      error = err.message || 'Не удалось загрузить истории';
+    }
+    if (container?.isConnected) render();
+  }
+
+  async function openStory(storyId) {
+    busy = true;
+    render();
+    try {
+      activeStory = await api(`/api/stories/${encodeURIComponent(storyId)}`);
+      comments = activeStory.can_view_comments
+        ? (await api(`/api/stories/${encodeURIComponent(storyId)}/comments`)).comments || []
+        : [];
+      editing = false;
+      error = '';
+    } catch (err) {
+      error = err.message || 'Не удалось открыть историю';
+      activeStory = null;
+    } finally {
+      busy = false;
+      if (container?.isConnected) render();
+    }
+  }
+
+  async function loadReaders() {
+    try {
+      readers = (await api('/api/stories/access')).readers || [];
+      error = '';
+    } catch (err) {
+      error = err.message || 'Не удалось загрузить доступы';
+    }
+    if (container?.isConnected) render();
+  }
+
+  function storyList() {
+    if (!stories.length) {
+      return `<article class="card story-empty">${isAdmin ? 'Историй пока нет. Создайте первую.' : 'Опубликованных историй пока нет.'}</article>`;
+    }
+    return `<div class="story-list">${stories.map((story) => `
+      <button class="card story-list-item" type="button" data-story="${escapeHTML(story.id)}">
+        <span class="story-list-title">${escapeHTML(story.title)}</span>
+        <span class="story-list-meta">${story.published ? 'Опубликовано' : 'Черновик'}${story.updated_at ? ` · ${escapeHTML(formatDate(story.updated_at))}` : ''}</span>
+      </button>`).join('')}</div>`;
+  }
+
+  function editor() {
+    const story = activeStory || { title: '', body: '', published: false };
+    return `
+      <form class="card story-editor" id="story-editor">
+        <label class="story-field">Название
+          <input class="st-input" name="title" maxlength="160" required value="${escapeHTML(story.title)}" />
+        </label>
+        <label class="story-field">Текст
+          <textarea class="st-input story-editor-body" name="body" maxlength="200000" required>${escapeHTML(story.body)}</textarea>
+        </label>
+        <label class="story-check"><input name="published" type="checkbox" ${story.published ? 'checked' : ''} /> Опубликована для друзей</label>
+        <div class="story-actions">
+          <button class="tk-btn primary" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Сохраняю…' : 'Сохранить'}</button>
+          <button class="tk-btn" type="button" data-action="cancel-edit">Отмена</button>
+        </div>
+      </form>`;
+  }
+
+  function readerPanel() {
+    if (!readers.length) return '<p class="story-empty">Пока никому не выдан доступ.</p>';
+    return `<div class="story-reader-list">${readers.map((reader) => `
+      <div class="story-reader">
+        <span>Telegram ID <strong>${escapeHTML(reader.user_id)}</strong></span>
+        <button class="small-button ghost" type="button" data-action="revoke" data-user-id="${escapeHTML(reader.user_id)}">Отозвать</button>
+      </div>`).join('')}</div>`;
+  }
+
+  function renderComments() {
+    if (!comments.length) return '<p class="story-empty">Комментариев пока нет.</p>';
+    return `<section class="story-comments"><h2>Комментарии друзей <span class="story-private-badge">видны только вам</span></h2>
+      ${comments.map((comment) => `
+        <article class="card story-comment">
+          ${comment.quote ? `<blockquote class="story-quote">${escapeHTML(comment.quote)}</blockquote>` : ''}
+          <p class="story-comment-body">${escapeHTML(comment.body)}</p>
+          <div class="story-comment-meta">${escapeHTML(comment.author_name || `ID ${comment.user_id}`)} · ${escapeHTML(formatDate(comment.created_at))}${comment.story_updated_at !== activeStory.updated_at ? ' · текст истории после комментария изменился' : ''}</div>
+        </article>`).join('')}
+    </section>`;
+  }
+
+  function renderDetail() {
+    if (editing) return editor();
+    return `
+      <div class="story-detail">
+        <div class="story-detail-head">
+          <button class="small-button" type="button" data-action="back">← К историям</button>
+          ${isAdmin ? `
+            <div class="story-actions">
+              <button class="small-button" type="button" data-action="edit">Изменить</button>
+              <button class="small-button" type="button" data-action="toggle-publish">${activeStory.published ? 'Снять с публикации' : 'Опубликовать'}</button>
+              <button class="small-button ghost" type="button" data-action="delete">Удалить</button>
+            </div>` : ''}
+        </div>
+        <article class="card story-reading">
+          <h1>${escapeHTML(activeStory.title)}</h1>
+          <div class="story-content">${escapeHTML(activeStory.body)}</div>
+        </article>
+        ${isAdmin ? activeStory.can_view_comments ? renderComments() : '<p class="story-muted">Комментарии видны только автору этой истории.</p>' : `
+          <section class="card story-comment-form-wrap">
+            <h2>Оставить комментарий</h2>
+            ${success ? `<p class="story-success">${escapeHTML(success)}</p>` : ''}
+            <p class="story-muted">Выделите фрагмент текста, чтобы приложить его к комментарию. Комментарий увидит только автор рассказа.</p>
+            <blockquote id="story-selected-quote" class="story-quote" ${pendingQuote.quote ? '' : 'hidden'}>${escapeHTML(pendingQuote.quote)}</blockquote>
+            <form id="story-comment-form">
+              <textarea class="st-input" name="comment" rows="4" maxlength="4000" required placeholder="Ваш комментарий"></textarea>
+              <button class="tk-btn primary" type="submit" ${busy ? 'disabled' : ''}>Отправить</button>
+            </form>
+          </section>`}
+      </div>`;
+  }
+
+  function render() {
+    if (!container) return;
+    const content = activeStory
+      ? renderDetail()
+      : showingReaders && isAdmin
+        ? `<section class="card story-access">
+            <div class="story-detail-head"><h1>Доступ к историям</h1><button class="small-button" type="button" data-action="back">К историям</button></div>
+            <p class="story-muted">Добавьте Telegram ID друга. Разрешение включает чтение опубликованных историй и отправку комментариев. ID можно узнать через @userinfobot.</p>
+            <form class="story-grant-form" id="story-access-form">
+              <input class="st-input" name="user_id" type="number" min="1" step="1" required placeholder="Telegram ID" />
+              <button class="tk-btn primary" type="submit">Выдать доступ</button>
+            </form>
+            ${readerPanel()}
+          </section>`
+        : `<header class="story-toolbar">
+            <div><p class="kicker">Other</p><h1>Истории</h1></div>
+            ${isAdmin ? `<div class="story-actions">
+              <button class="small-button" type="button" data-action="access">Доступ</button>
+              <button class="small-button primary" type="button" data-action="new">Новая история</button>
+            </div>` : ''}
+          </header>
+          ${error ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}
+          ${editing ? editor() : storyList()}`;
+    container.innerHTML = `${error && (activeStory || showingReaders) ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}${content}`;
+  }
+
+  function selectionChanged() {
+    const selected = window.getSelection();
+    const rawText = selected?.toString() || '';
+    const text = rawText.trim();
+    const content = container?.querySelector('.story-content');
+    if (!text || !content || !selected.rangeCount) return;
+    const range = selected.getRangeAt(0);
+    if (!content.contains(range.startContainer) || !content.contains(range.endContainer)) return;
+    const before = document.createRange();
+    before.selectNodeContents(content);
+    before.setEnd(range.startContainer, range.startOffset);
+    const start = before.toString().length;
+    const fullText = content.textContent || '';
+    const quoteStart = start + (rawText.length - rawText.trimStart().length);
+    const quote = text.slice(0, 5000);
+    const end = quoteStart + quote.length;
+    pendingQuote = {
+      quote,
+      prefix: fullText.slice(Math.max(0, quoteStart - 120), quoteStart),
+      suffix: fullText.slice(end, end + 120),
+    };
+    const quoteEl = container.querySelector('#story-selected-quote');
+    if (quoteEl) {
+      quoteEl.textContent = pendingQuote.quote;
+      quoteEl.hidden = false;
+    }
+  }
+
+  async function onSubmit(event) {
+    const form = event.target;
+    if (form.id === 'story-editor') {
+      event.preventDefault();
+      const formData = new FormData(form);
+      const payload = {
+        title: String(formData.get('title') || '').trim(),
+        body: String(formData.get('body') || ''),
+        published: formData.has('published'),
+      };
+      busy = true;
+      success = '';
+      render();
+      try {
+        const result = activeStory
+          ? await api(`/api/stories/${encodeURIComponent(activeStory.id)}`, 'PATCH', payload)
+          : await api('/api/stories', 'POST', payload);
+        activeStory = result;
+        editing = false;
+        await loadStories();
+        if (container?.isConnected) await openStory(result.id);
+      } catch (err) {
+        setError(err.message || 'Не удалось сохранить историю');
+      } finally {
+        busy = false;
+        if (container?.isConnected) render();
+      }
+      return;
+    }
+    if (form.id === 'story-comment-form') {
+      event.preventDefault();
+      const comment = String(new FormData(form).get('comment') || '').trim();
+      if (!comment || !activeStory) return;
+      busy = true;
+      success = '';
+      render();
+      try {
+        await api(`/api/stories/${encodeURIComponent(activeStory.id)}/comments`, 'POST', {
+          body: comment,
+          quote: pendingQuote.quote,
+          quote_prefix: pendingQuote.prefix,
+          quote_suffix: pendingQuote.suffix,
+        });
+        pendingQuote = { quote: '', prefix: '', suffix: '' };
+        error = '';
+        success = 'Комментарий отправлен автору.';
+        render();
+      } catch (err) {
+        setError(err.message || 'Не удалось отправить комментарий');
+      } finally {
+        busy = false;
+        if (container?.isConnected) render();
+      }
+      return;
+    }
+    if (form.id === 'story-access-form') {
+      event.preventDefault();
+      const userId = Number(new FormData(form).get('user_id'));
+      if (!Number.isSafeInteger(userId) || userId <= 0) {
+        setError('Введите корректный Telegram ID');
+        return;
+      }
+      busy = true;
+      try {
+        await api('/api/stories/access', 'POST', { user_id: userId });
+        error = '';
+        await loadReaders();
+      } catch (err) {
+        setError(err.message || 'Не удалось выдать доступ');
+      } finally {
+        busy = false;
+      }
+    }
+  }
+
+  async function onClick(event) {
+    const target = event.target.closest('[data-action], [data-story]');
+    if (!target || !container.contains(target)) return;
+    if (target.dataset.story) {
+      showingReaders = false;
+      await openStory(target.dataset.story);
+      return;
+    }
+    const action = target.dataset.action;
+    if (action === 'back') {
+      activeStory = null;
+      editing = false;
+      showingReaders = false;
+      pendingQuote = { quote: '', prefix: '', suffix: '' };
+      error = '';
+      success = '';
+      await loadStories();
+    } else if (action === 'new') {
+      activeStory = null;
+      editing = true;
+      error = '';
+      success = '';
+      render();
+    } else if (action === 'edit') {
+      editing = true;
+      render();
+    } else if (action === 'cancel-edit') {
+      editing = false;
+      render();
+    } else if (action === 'access') {
+      activeStory = null;
+      editing = false;
+      showingReaders = true;
+      await loadReaders();
+    } else if (action === 'toggle-publish' && activeStory) {
+      try {
+        activeStory = await api(`/api/stories/${encodeURIComponent(activeStory.id)}`, 'PATCH', {
+          published: !activeStory.published,
+        });
+        await loadStories();
+        if (container?.isConnected) render();
+      } catch (err) {
+        setError(err.message || 'Не удалось изменить публикацию');
+      }
+    } else if (action === 'delete' && activeStory && window.confirm('Удалить историю вместе с комментариями?')) {
+      try {
+        await api(`/api/stories/${encodeURIComponent(activeStory.id)}`, 'DELETE');
+        activeStory = null;
+        await loadStories();
+      } catch (err) {
+        setError(err.message || 'Не удалось удалить историю');
+      }
+    } else if (action === 'revoke') {
+      try {
+        await api(`/api/stories/access/${encodeURIComponent(target.dataset.userId)}`, 'DELETE');
+        await loadReaders();
+      } catch (err) {
+        setError(err.message || 'Не удалось отозвать доступ');
+      }
+    }
+  }
+
+  function init(elementId, admin = false) {
+    container = document.getElementById(elementId);
+    isAdmin = admin === true;
+    if (!container) return;
+    if (boundTo !== container) {
+      boundTo = container;
+      container.addEventListener('click', onClick);
+      container.addEventListener('submit', onSubmit);
+    }
+    activeStory = null;
+    editing = false;
+    showingReaders = false;
+    error = '';
+    success = '';
+    render();
+    loadStories();
+  }
+
+  function leave() {
+    container = null;
+    boundTo = null;
+    pendingQuote = { quote: '', prefix: '', suffix: '' };
+  }
+
+  document.addEventListener('selectionchange', selectionChanged);
+  return { init, leave };
+})();

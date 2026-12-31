@@ -691,6 +691,14 @@ letter-spacing: -0.02em;
   margin-top: 24px;
 }
 
+.drawer-section-label {
+  margin: 14px 10px 4px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
 .drawer-item {
   display: flex;
   align-items: center;
