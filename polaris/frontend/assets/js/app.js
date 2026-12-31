@@ -137,7 +137,7 @@
     infrastructure: ['servers'],
     home: ['home'],
     files: ['files', 'storage'],
-    community: ['story', 'meme'],
+    other: ['story', 'meme'],
     overview: ['attention', 'athena', 'settings'],
   };
 
@@ -206,6 +206,7 @@
 
   function getViewMeta(viewId) {
     if (viewId === 'polaris-home') return { id: viewId, label: 'Polaris', subtitle: 'Ваши пространства', icon: 'star' };
+    if (viewId === 'other-space') return { id: viewId, label: 'Other', subtitle: 'Story и Meme', icon: 'image' };
     return NAV_ITEMS.find((item) => item.id === viewId) || NAV_ITEMS[0];
   }
 
@@ -336,7 +337,7 @@
   }
 
   function setView(viewId) {
-    if (state.authChecked && !visibleNavItems().some((item) => item.id === viewId)) return;
+    if (viewId !== 'other-space' && state.authChecked && !visibleNavItems().some((item) => item.id === viewId)) return;
     state.currentView = viewId;
     renderMobileNav();
     closeDrawer();
@@ -576,7 +577,7 @@
     return `
       ${renderNotice()}
       <div class="spaces-home">
-        <div class="spaces-welcome"><p class="eyebrow">POLARIS HUB</p><h1>Ваши пространства</h1></div>
+        <div id="home-context" class="home-context" aria-label="Важная информация"></div>
         <section class="space-group"><h2>Планирование</h2><div class="space-grid">
           ${spaceCard('time', 'Time Management', 'Дела, календарь, финансы и почта', 'calendar')}
           ${spaceCard('journey', 'Polaris Journey', 'Личный дневник и заметки', 'book', true)}
@@ -587,7 +588,7 @@
           ${spaceCard('files', 'Файлы и хранилище', 'Файлы, S3 и ключи доступа', 'folder')}
         </div></section>
         <section class="space-group"><h2>Ещё</h2><div class="space-grid">
-          ${spaceCard('community', 'Истории и Meme', 'Истории и материалы для Telegram', 'image')}
+          ${spaceCard('other', 'Other', 'Story и Meme', 'image')}
           ${spaceCard('overview', 'Обзор и настройки', 'Сводка, Athena и настройки', 'star')}
         </div></section>
       </div>
@@ -601,6 +602,7 @@
   }
 
   function currentSpaceViews() {
+    if (state.currentView === 'other-space') return SPACE_VIEWS.other;
     const entry = Object.entries(SPACE_VIEWS).find(([, views]) => views.includes(state.currentView));
     return entry ? entry[1] : [];
   }
@@ -610,18 +612,29 @@
     if (!nav) return;
     const visible = currentSpaceViews().filter((id) => visibleNavItems().some((item) => item.id === id));
     nav.hidden = !state.authenticated || state.currentView === 'polaris-home' || !visible.length;
-    const items = visible.slice(0, 2).concat(['__add__'], visible.slice(2, 4));
+    const home = { id: 'polaris-home', label: 'Домой', subtitle: 'Пространства', icon: 'star' };
+    const items = [home, ...visible.slice(0, 2), '__add__', ...visible.slice(2, 4)];
     nav.innerHTML = items.map((id) => {
       if (id === '__add__') return '<button class="mobile-nav-add" type="button" data-action="space-add" aria-label="Добавить">+</button>';
-      const meta = getViewMeta(id);
-      return `<button type="button" class="mobile-nav-item${id === state.currentView ? ' active' : ''}" data-view="${id}" aria-label="${escapeHTML(meta.label)}"><span class="icon" data-icon="${meta.icon}"></span><span>${escapeHTML(meta.label)}</span></button>`;
+      const meta = typeof id === 'object' ? id : getViewMeta(id);
+      const viewId = typeof id === 'object' ? id.id : id;
+      return `<button type="button" class="mobile-nav-item${viewId === state.currentView ? ' active' : ''}" data-view="${viewId}" aria-label="${escapeHTML(meta.label)}"><span class="icon" data-icon="${meta.icon}"></span><span>${escapeHTML(meta.label)}</span></button>`;
     }).join('');
     hydrateIcons(nav);
   }
 
   function openSpace(id) {
+    if (id === 'other') { setView('other-space'); return; }
     const first = SPACE_VIEWS[id]?.find((view) => visibleNavItems().some((item) => item.id === view));
     if (first) setView(first);
+  }
+
+  function renderOtherSpaceView() {
+    const links = [
+      { id: 'story', title: 'Story', icon: 'book' },
+      { id: 'meme', title: 'Meme', icon: 'image' },
+    ].filter((item) => visibleNavItems().some((navItem) => navItem.id === item.id));
+    return `<section class="other-space">${links.map((item) => `<button type="button" class="other-space-link" data-view="${item.id}"><span class="icon" data-icon="${item.icon}"></span><span>${item.title}</span></button>`).join('')}</section>`;
   }
 
   function openSpaceAction() {
@@ -819,11 +832,14 @@
     elements.mainContent.innerHTML = state.authenticated
       ? state.currentView === 'polaris-home'
         ? renderHomeView()
+        : state.currentView === 'other-space'
+          ? renderOtherSpaceView()
         : state.currentView === 'attention'
           ? `<div id="home-container" class="home-page"></div>`
           : renderModuleView(view)
       : renderAccessGate();
     renderMobileNav();
+    if (state.authenticated && state.currentView === 'polaris-home') window.HomeModule?.initContext?.('home-context');
 
     document.body.classList.toggle('is-unauthorized', state.authChecked && !state.authenticated);
 

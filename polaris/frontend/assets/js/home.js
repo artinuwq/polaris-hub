@@ -15,6 +15,7 @@ window.HomeModule = (() => {
 
   /* ─── State (живёт между перерисовками экрана) ─── */
   let container = null;
+  let contextContainer = null;
   let timer = null;
   let loading = false;
   let loadedOnce = false;
@@ -99,6 +100,46 @@ window.HomeModule = (() => {
     loadedOnce = true;
     lastLoad = Date.now();
     if (isLive()) render();
+    renderContext();
+  }
+
+  function renderContext() {
+    if (!contextContainer?.isConnected) return;
+    if (!loadedOnce) {
+      contextContainer.innerHTML = '<div class="home-context-loading">Загружаю важную информацию…</div>';
+      return;
+    }
+    const items = [];
+    if (data.tasks) {
+      const today = isoDate(new Date());
+      const due = data.tasks.filter((task) => task.status !== 'done' && task.date && task.date <= today).length;
+      if (due) items.push({ view: 'tasks', text: `Сегодня ${due} ${plural(due, 'важное дело', 'важных дела', 'важных дел')}` });
+    }
+    const upcoming = nextEvent();
+    if (upcoming?.ev?.time) {
+      const [hours, minutes] = upcoming.ev.time.split(':').map(Number);
+      const now = new Date();
+      const when = new Date(`${upcoming.date}T${pad(hours)}:${pad(minutes)}:00`);
+      const minutesAway = Math.round((when - now) / 60000);
+      if (minutesAway >= 0 && minutesAway <= 30) items.push({ view: 'calendar', text: `Через ${minutesAway} мин. ${upcoming.ev.title}` });
+    }
+    if (data.payment?.days_until != null && data.payment.days_until <= 1) {
+      items.push({ view: 'finance', text: `${data.payment.days_until === 0 ? 'Сегодня' : 'Завтра'} платёж: ${data.payment.name}` });
+    }
+    if (data.servers?.length) {
+      const online = data.servers.filter((server) => server.status === 'online').length;
+      if (online < data.servers.length) items.push({ view: 'servers', text: `${online} из ${data.servers.length} серверов онлайн` });
+    }
+    contextContainer.innerHTML = items.length
+      ? `<div class="home-context-list">${items.slice(0, 3).map((item) => `<button type="button" class="home-context-item" data-view="${item.view}"><span class="home-context-dot"></span><span>${escapeHTML(item.text)}</span><span class="home-context-arrow">›</span></button>`).join('')}</div>`
+      : '';
+  }
+
+  function initContext(containerId) {
+    contextContainer = document.getElementById(containerId);
+    if (!contextContainer) return;
+    renderContext();
+    if (!loadedOnce || Date.now() - lastLoad > 15000) load();
   }
 
   /* ─── Tasks ─── */
@@ -347,5 +388,5 @@ window.HomeModule = (() => {
     }, REFRESH_MS);
   }
 
-  return { init, reload: () => load() };
+  return { init, initContext, reload: () => load() };
 })();

@@ -1012,9 +1012,13 @@ body.drawer-ready .swipe-hint {
 }
 
 .spaces-home { display: flex; flex-direction: column; gap: 18px; padding-bottom: 8px; }
-.spaces-welcome { display: flex; flex-direction: column; gap: 4px; }
-.spaces-welcome .eyebrow { margin: 0; color: var(--primary); letter-spacing: .12em; }
-.spaces-welcome h1 { margin: 0; font-size: clamp(1.45rem, 6vw, 1.8rem); }
+.home-context:empty { display: none; }
+.home-context-list { display: grid; gap: 5px; }
+.home-context-item { width: 100%; display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 7px 10px; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: rgba(90,184,255,.055); color: var(--text); font-size: var(--fs-sm); text-align: left; }
+.home-context-item > span:nth-child(2) { flex: 1; }
+.home-context-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: var(--primary); }
+.home-context-arrow { color: var(--text-muted); font-size: 17px; }
+.home-context-loading { padding: 8px 10px; color: var(--text-muted); font-size: var(--fs-xs); }
 .space-group { display: flex; flex-direction: column; gap: 8px; }
 .space-group h2 { margin: 0 2px; font-size: var(--fs-sm); color: var(--text-secondary); }
 .space-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -1025,6 +1029,9 @@ body.drawer-ready .swipe-hint {
 .space-card-copy strong { display: -webkit-box; overflow: hidden; max-width: 100%; font-size: var(--fs-xs); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .space-card.is-coming-soon { opacity: .76; cursor: default; }
 .space-badge { color: var(--warning); font-size: 10px; }
+.other-space { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.other-space-link { min-height: 100px; display: grid; align-content: center; justify-items: center; gap: 10px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); }
+.other-space-link .icon { width: 26px; height: 26px; color: var(--primary); }
 .context-bar { width: 100%; display: flex; align-items: center; gap: 8px; margin: 0 0 14px; padding: 11px 13px; border: 1px solid rgba(90,184,255,.2); border-radius: var(--radius-sm); background: rgba(90,184,255,.07); color: var(--text); font-size: var(--fs-sm); text-align: left; }
 .context-bar-label { color: var(--primary); font-size: var(--fs-xs); }
 .context-bar > span:nth-child(2) { flex: 1; }
