@@ -330,6 +330,12 @@
 
   function setView(viewId) {
     if (viewId !== 'other-space' && state.authChecked && !visibleNavItems().some((item) => item.id === viewId)) return;
+    const previousView = state.currentView;
+    if (previousView === 'polaris-home' && viewId !== 'polaris-home') {
+      window.PolarisBack?.push('space-root', () => setView('polaris-home'));
+    } else if (viewId === 'polaris-home') {
+      window.PolarisBack?.pop('space-root');
+    }
     state.currentView = viewId;
     renderMobileNav();
     closeDrawer();
@@ -606,12 +612,11 @@
     const visible = currentSpaceViews().filter((id) => visibleNavItems().some((item) => item.id === id));
     nav.hidden = !state.authenticated || state.currentView === 'polaris-home' || !visible.length;
     document.body.classList.toggle('has-mobile-nav', !nav.hidden);
-    const home = { id: 'polaris-home', label: 'Домой', subtitle: 'Пространства', icon: 'star' };
     const renderItem = (viewId) => {
       const meta = getViewMeta(viewId);
       return `<button type="button" class="mobile-nav-item${viewId === state.currentView ? ' active' : ''}" data-view="${viewId}" aria-label="${escapeHTML(meta.label)}"><span class="icon" data-icon="${meta.icon}"></span><span>${escapeHTML(meta.label)}</span></button>`;
     };
-    nav.innerHTML = `<button type="button" class="mobile-nav-item mobile-nav-home" data-view="${home.id}" aria-label="${home.label}"><span class="icon" data-icon="${home.icon}"></span><span>${home.label}</span></button><div class="mobile-nav-main"><div class="mobile-nav-side">${visible.slice(0, 2).map(renderItem).join('')}</div><button class="mobile-nav-add" type="button" data-action="space-add" aria-label="Добавить">+</button><div class="mobile-nav-side">${visible.slice(2, 4).map(renderItem).join('')}</div></div>`;
+    nav.innerHTML = `<div class="mobile-nav-main"><div class="mobile-nav-side">${visible.slice(0, 2).map(renderItem).join('')}</div><button class="mobile-nav-add" type="button" data-action="space-add" aria-label="Создать">${ICONS.plus}</button><div class="mobile-nav-side">${visible.slice(2, 4).map(renderItem).join('')}</div></div>`;
     hydrateIcons(nav);
   }
 
@@ -630,24 +635,46 @@
   }
 
   function openSpaceAction() {
-    if (state.currentView === 'other-space' || state.currentView === 'story' || state.currentView === 'meme') {
-      const overlay = document.createElement('div');
-      overlay.className = 'space-action-overlay';
-      overlay.innerHTML = `<div class="space-action-sheet" role="dialog" aria-modal="true"><div class="space-action-grabber"></div><h2>Other</h2><button type="button" class="space-action-option" data-view="story">Открыть Story</button><button type="button" class="space-action-option" data-view="meme">Открыть Meme</button><button type="button" class="space-action-cancel" data-close-space-action>Отмена</button></div>`;
-      document.body.append(overlay);
-      window.PolarisBack?.push('space-action', () => overlay.remove());
-      return;
+    if (document.querySelector('.space-action-overlay')) return;
+    const actions = {
+      tasks: { label: 'Новая задача', icon: 'tasks', view: 'tasks', action: 'tk-create' },
+      calendar: { label: 'Новое событие', icon: 'calendar', view: 'calendar', action: 'open-add-event' },
+      finance: { label: 'Новый платёж', icon: 'finance', view: 'finance', action: 'open-add-payment' },
+      servers: { label: 'Добавить сервер', icon: 'servers', view: 'servers', action: 'open-add-server' },
+    };
+    let options;
+    if (currentSpaceViews().some((id) => id === 'tasks')) {
+      options = [actions.tasks, actions.calendar, actions.finance];
+    } else if (currentSpaceViews().includes('servers')) {
+      options = [actions.servers];
+    } else {
+      options = currentSpaceViews().map((view) => ({ label: getViewMeta(view).label, icon: getViewMeta(view).icon, view }));
     }
-    const actions = { tasks: ['Новая задача', 'tk-create', 'tasks'], calendar: ['Новое событие', 'open-add-event', 'calendar'], finance: ['Новый платёж', 'open-add-payment', 'finance'], servers: ['Добавить сервер', 'open-add-server', 'servers'] };
-    const target = actions[state.currentView] || (currentSpaceViews().some((id) => id === 'tasks') ? actions.tasks : actions[currentSpaceViews()[0]]);
     const overlay = document.createElement('div');
     overlay.className = 'space-action-overlay';
-    const option = target
-      ? `<button type="button" class="space-action-option" data-run-action="${target[1]}" data-run-view="${target[2]}">${target[0]}</button>`
-      : currentSpaceViews().map((view) => `<button type="button" class="space-action-option" data-view="${view}">Открыть ${escapeHTML(getViewMeta(view).label)}</button>`).join('');
-    overlay.innerHTML = `<div class="space-action-sheet" role="dialog" aria-modal="true"><div class="space-action-grabber"></div><h2>Быстрое действие</h2>${option}<button type="button" class="space-action-cancel" data-close-space-action>Отмена</button></div>`;
+    const angleMap = { 1: [0], 2: [-42, 42], 3: [-58, 0, 58], 4: [-68, -23, 23, 68] };
+    const angles = angleMap[Math.min(options.length, 4)] || [0];
+    const choices = options.slice(0, 4).map((item, index) => {
+      const angle = angles[index];
+      const x = Math.sin(angle * Math.PI / 180) * 112;
+      const y = -Math.cos(angle * Math.PI / 180) * 112;
+      const route = item.action
+        ? `data-run-action="${item.action}" data-run-view="${item.view}"`
+        : `data-view="${item.view}"`;
+      return `<button type="button" class="space-action-choice" style="--fan-x:${x}px;--fan-y:${y}px" ${route} aria-label="${escapeHTML(item.label)}"><span class="icon" data-icon="${item.icon}"></span><span class="space-action-label">${escapeHTML(item.label)}</span></button>`;
+    }).join('');
+    overlay.innerHTML = `<button type="button" class="space-action-backdrop" data-close-space-action aria-label="Закрыть"></button><div class="space-action-fan" role="menu" aria-label="Создать">${choices}</div>`;
     document.body.append(overlay);
-    window.PolarisBack?.push('space-action', () => overlay.remove());
+    document.querySelector('.mobile-nav-add')?.classList.add('is-open');
+    window.PolarisBack?.push('space-action', closeSpaceAction);
+    hydrateIcons(overlay);
+    requestAnimationFrame(() => overlay.classList.add('is-open'));
+  }
+
+  function closeSpaceAction() {
+    document.querySelector('.space-action-overlay')?.remove();
+    document.querySelector('.mobile-nav-add')?.classList.remove('is-open');
+    window.PolarisBack?.pop('space-action');
   }
 
   function renderUpdateBlock() {
@@ -1285,22 +1312,19 @@
     if (runAction) {
       const action = runAction.dataset.runAction;
       const view = runAction.dataset.runView;
-      document.querySelector('.space-action-overlay')?.remove();
-      window.PolarisBack?.pop('space-action');
+      closeSpaceAction();
       if (state.currentView !== view) setView(view);
       setTimeout(() => document.querySelector(`#${view}-container [data-action="${action}"]`)?.click(), 0);
       return;
     }
-    if (event.target.closest('[data-close-space-action]') || event.target.classList.contains('space-action-overlay')) {
-      document.querySelector('.space-action-overlay')?.remove();
-      window.PolarisBack?.pop('space-action');
+    if (event.target.closest('[data-close-space-action]')) {
+      closeSpaceAction();
       return;
     }
     const viewButton = event.target.closest('[data-view]');
     if (viewButton) {
       if (viewButton.closest('.space-action-overlay')) {
-        document.querySelector('.space-action-overlay')?.remove();
-        window.PolarisBack?.pop('space-action');
+        closeSpaceAction();
       }
       setView(viewButton.dataset.view);
       return;
