@@ -576,7 +576,7 @@
     return `
       ${renderNotice()}
       <div class="spaces-home">
-        <div class="spaces-welcome"><p class="eyebrow">POLARIS HUB</p><h1>Ваши пространства</h1><p>Выберите приложение для продолжения.</p></div>
+        <div class="spaces-welcome"><p class="eyebrow">POLARIS HUB</p><h1>Ваши пространства</h1></div>
         <section class="space-group"><h2>Планирование</h2><div class="space-grid">
           ${spaceCard('time', 'Time Management', 'Дела, календарь, финансы и почта', 'calendar')}
           ${spaceCard('journey', 'Polaris Journey', 'Личный дневник и заметки', 'book', true)}
@@ -596,7 +596,7 @@
 
   function spaceCard(id, title, subtitle, icon, comingSoon = false) {
     return `<button type="button" class="space-card${comingSoon ? ' is-coming-soon' : ''}" ${comingSoon ? 'disabled' : `data-space="${id}"`}>
-      <span class="space-card-icon icon" data-icon="${icon}" aria-hidden="true"></span><span class="space-card-copy"><strong>${title}</strong><span>${subtitle}</span></span>${comingSoon ? '<span class="space-badge">В разработке</span>' : '<span class="space-arrow">›</span>'}
+      <span class="space-card-icon icon" data-icon="${icon}" aria-hidden="true"></span><span class="space-card-copy"><strong>${title}</strong>${comingSoon ? '<span class="space-badge">В разработке</span>' : ''}</span>
     </button>`;
   }
 
