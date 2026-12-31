@@ -82,16 +82,17 @@ class StoryService:
 
     @staticmethod
     def _content_key(project: dict[str, Any], story_id: str) -> str:
-        return f"{project['folder_key']}/{story_id}/{uuid.uuid4().hex}.txt"
+        return f"{project['folder_key']}/{story_id}/{uuid.uuid4().hex}.md"
 
-    def _put_content(self, core, project: dict[str, Any], story_id: str, body: str) -> str:
+    def _put_content(self, core, project: dict[str, Any], story_id: str, title: str, body: str) -> str:
+        markdown = f"# {title.strip()}\n\n{body.rstrip()}\n"
         try:
             obj = core.put_object(
                 BUCKET,
                 self._content_key(project, story_id),
-                body.encode("utf-8"),
-                filename=f"{story_id}.txt",
-                mime_type="text/plain; charset=utf-8",
+                markdown.encode("utf-8"),
+                filename=f"{title.strip()}.md",
+                mime_type="text/markdown; charset=utf-8",
                 metadata={"story_id": story_id, "story_project_id": project["id"]},
             )
             return obj.id
@@ -101,7 +102,9 @@ class StoryService:
     def _read_content(self, core, story: dict[str, Any]) -> str:
         try:
             raw = b"".join(core.stream(story["storage_object_id"]))
-            return raw.decode("utf-8")
+            content = raw.decode("utf-8")
+            heading = f"# {story['title']}\n\n"
+            return content[len(heading):].rstrip("\n") if content.startswith(heading) else content
         except ObjectNotFound:
             raise StoryServiceError(404, "Текст истории не найден в Polaris Storage") from None
         except UnicodeDecodeError:
@@ -183,7 +186,7 @@ class StoryService:
         if project is None:
             raise StoryServiceError(404, "Папка проекта не найдена")
         story_id = repository.new_id()
-        object_id = self._put_content(core, project, story_id, body)
+        object_id = self._put_content(core, project, story_id, title, body)
         try:
             story = repository.insert_story(
                 story_id, title, project_id, object_id, published, owner_id
@@ -217,13 +220,13 @@ class StoryService:
         target_project = repository.get_project(target_project_id)
         if target_project is None:
             raise StoryServiceError(404, "Папка проекта не найдена")
-        needs_new_object = body is not None or target_project_id != current["project_id"]
+        needs_new_object = body is not None or title is not None or target_project_id != current["project_id"]
         new_object_id = None
         core = None
         if needs_new_object:
             core = self._ensure_storage()
             content = body if body is not None else self._read_content(core, current)
-            new_object_id = self._put_content(core, target_project, story_id, content)
+            new_object_id = self._put_content(core, target_project, story_id, title or current["title"], content)
         try:
             story = repository.update_story(
                 story_id,

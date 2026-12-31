@@ -97,6 +97,8 @@ def _story_payload(story: dict, *, include_body: bool = False) -> dict:
     result = {key: story[key] for key in fields if key in story}
     if include_body:
         result["body"] = story["body"]
+        if "comment_quotes" in story:
+            result["comment_quotes"] = story["comment_quotes"]
     return result
 
 
@@ -206,6 +208,7 @@ def get_story(story_id: str, user: TelegramWebAppUser | None = Depends(require_s
     if story is None:
         raise HTTPException(status_code=404, detail="История не найдена")
     story["can_view_comments"] = user is None or user.id == story["owner_id"]
+    story["comment_quotes"] = repository.list_comment_quotes(story_id)
     return {"success": True, "data": _story_payload(story, include_body=True)}
 
 

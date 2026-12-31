@@ -223,3 +223,14 @@ def list_comments(story_id: str) -> list[dict[str, Any]]:
             (story_id,),
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+def list_comment_quotes(story_id: str) -> list[str]:
+    with get_db() as conn:
+        rows = conn.execute(
+            """SELECT DISTINCT c.quote FROM story_comments c
+               JOIN stories s ON s.id = c.story_id
+               WHERE c.story_id = ? AND c.quote != '' AND c.story_updated_at = s.updated_at""",
+            (story_id,),
+        ).fetchall()
+    return [str(row["quote"]) for row in rows]

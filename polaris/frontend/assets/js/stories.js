@@ -16,6 +16,10 @@ window.StoryModule = (() => {
   let pendingQuote = { quote: '', prefix: '', suffix: '' };
   let error = '';
   let success = '';
+  let commentOpen = false;
+  let editorMenuOpen = false;
+  let editorLongPressed = false;
+  let editorPressTimer = null;
   let busy = false;
 
   const escapeHTML = (value) => String(value ?? '')
@@ -48,6 +52,36 @@ window.StoryModule = (() => {
     return Number.isNaN(date.getTime())
       ? ''
       : date.toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
+  }
+
+  function markdownHTML(source) {
+    let value = escapeHTML(source || '').replace(/\r\n?/g, '\n');
+    value = value.replace(/^```([^\n]*)\n([\s\S]*?)^```\s*$/gm, (_, lang, code) => `<pre><code>${code}</code></pre>`);
+    value = value.replace(/^### (.+)$/gm, '<h3>$1</h3>').replace(/^## (.+)$/gm, '<h2>$1</h2>').replace(/^# (.+)$/gm, '<h1>$1</h1>');
+    value = value.replace(/^> (.+)$/gm, '<blockquote>$1</blockquote>')
+      .replace(/^[-*] (.+)$/gm, '<li>$1</li>').replace(/(?:<li>[\s\S]*?<\/li>\n?)+/g, (items) => `<ul>${items}</ul>`)
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\*(.+?)\*/g, '<em>$1</em>').replace(/`([^`]+)`/g, '<code>$1</code>');
+    return value.split(/\n{2,}/).map((part) => /^(<h[1-3]|<ul>|<blockquote|<pre)/.test(part) ? part : `<p>${part.replaceAll('\n', '<br>')}</p>`).join('');
+  }
+
+  function markCommentQuotes() {
+    const root = container?.querySelector('.story-content');
+    if (!root || !activeStory?.comment_quotes?.length) return;
+    for (const quote of activeStory.comment_quotes) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let node;
+      let found = false;
+      while ((node = walker.nextNode()) && !found) {
+        const index = node.textContent.indexOf(quote);
+        if (index < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, index);
+        range.setEnd(node, index + quote.length);
+        const mark = document.createElement('mark');
+        mark.className = 'story-annotated';
+        try { range.surroundContents(mark); found = true; } catch (_) { /* Keep complex nested formatting intact. */ }
+      }
+    }
   }
 
   function setError(message) {
@@ -132,7 +166,7 @@ window.StoryModule = (() => {
   }
 
   function projectPicker() {
-    if (projects.length < 2) return '';
+    if (!projects.length) return '';
     return `<label class="story-project-picker">Папка
       <select class="st-input" id="story-project-filter">${projects.map((project) => `
         <option value="${escapeHTML(project.id)}" ${project.id === selectedProjectId ? 'selected' : ''}>
@@ -180,6 +214,8 @@ window.StoryModule = (() => {
     const story = activeStory || { title: '', body: '', project_id: selectedProjectId, published: false };
     return `
       <form class="card story-editor" id="story-editor">
+        <div class="story-editor-top"><span class="story-file-type">MARKDOWN · .md</span><button class="small-button" type="button" data-action="editor-menu">⋯</button></div>
+        ${editorMenuOpen ? '<div class="story-editor-menu"><button type="button" data-action="save">Сохранить</button></div>' : ''}
         <label class="story-field">Папка проекта
           <select class="st-input" name="project_id" required>${projectOptions(story.project_id)}</select>
         </label>
@@ -235,10 +271,10 @@ window.StoryModule = (() => {
         <article class="card story-reading ${activeStory.project_theme === 'protocol_alpha' ? 'story-theme-protocol' : 'story-theme-paper'}">
           <p class="story-project-caption">${escapeHTML(activeStory.project_name)} · ${escapeHTML(themeLabel(activeStory.project_theme))}</p>
           <h1>${escapeHTML(activeStory.title)}</h1>
-          <div class="story-content">${escapeHTML(activeStory.body)}</div>
+          <div class="story-content">${markdownHTML(activeStory.body)}</div>
         </article>
         ${isAdmin ? activeStory.can_view_comments ? renderComments() : '<p class="story-muted">Комментарии видны только автору этой истории.</p>' : `
-          <section class="card story-comment-form-wrap">
+          <section class="card story-comment-form-wrap" ${commentOpen ? '' : 'hidden'}>
             <h2>Оставить комментарий</h2>
             ${success ? `<p class="story-success">${escapeHTML(success)}</p>` : ''}
             <p class="story-muted">Выделите фрагмент текста, чтобы приложить его к комментарию. Комментарий увидит только автор рассказа.</p>
@@ -274,7 +310,7 @@ window.StoryModule = (() => {
               ${isAdmin ? `<div class="story-actions">
                 <button class="small-button" type="button" data-action="access">Доступ</button>
                 <button class="small-button" type="button" data-action="projects">Папки</button>
-                <button class="small-button primary" type="button" data-action="new">Новая история</button>
+                <button class="small-button primary" type="button" data-action="new">Создать файл</button>
               </div>` : ''}
             </div>
           </header>
@@ -282,7 +318,8 @@ window.StoryModule = (() => {
           ${error ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}
           ${success ? `<p class="story-success">${escapeHTML(success)}</p>` : ''}
           ${editing ? editor() : storyList()}`;
-    container.innerHTML = `${error && (activeStory || showingReaders) ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}${content}`;
+    container.innerHTML = `${error && (activeStory || showingReaders) ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}${content}${pendingQuote.quote && activeStory && !activeStory.can_view_comments ? '<button class="story-selection-comment" type="button" data-action="comment-open" aria-label="Оставить комментарий">▤</button>' : ''}`;
+    markCommentQuotes();
   }
 
   function selectionChanged() {
@@ -306,6 +343,21 @@ window.StoryModule = (() => {
       prefix: fullText.slice(Math.max(0, quoteStart - 120), quoteStart),
       suffix: fullText.slice(end, end + 120),
     };
+    let button = container.querySelector('.story-selection-comment');
+    if (!button && !activeStory.can_view_comments) {
+      button = document.createElement('button');
+      button.className = 'story-selection-comment';
+      button.type = 'button';
+      button.dataset.action = 'comment-open';
+      button.textContent = '▤';
+      button.setAttribute('aria-label', 'Оставить комментарий');
+      container.appendChild(button);
+    }
+    if (button) {
+      const rect = range.getBoundingClientRect();
+      button.style.left = `${Math.max(8, Math.min(window.innerWidth - 48, rect.left + rect.width / 2 - 18))}px`;
+      button.style.top = `${Math.max(8, rect.top - 46)}px`;
+    }
     const quoteEl = container.querySelector('#story-selected-quote');
     if (quoteEl) {
       quoteEl.textContent = pendingQuote.quote;
@@ -380,6 +432,7 @@ window.StoryModule = (() => {
           quote_suffix: pendingQuote.suffix,
         });
         pendingQuote = { quote: '', prefix: '', suffix: '' };
+        commentOpen = false;
         error = '';
         success = 'Комментарий отправлен автору.';
         render();
@@ -420,6 +473,10 @@ window.StoryModule = (() => {
       return;
     }
     const action = target.dataset.action;
+    if (action === 'editor-menu' && editorLongPressed) {
+      editorLongPressed = false;
+      return;
+    }
     if (action === 'back') {
       activeStory = null;
       editing = false;
@@ -440,7 +497,17 @@ window.StoryModule = (() => {
       render();
     } else if (action === 'cancel-edit') {
       editing = false;
+      editorMenuOpen = false;
       render();
+    } else if (action === 'editor-menu') {
+      editorMenuOpen = !editorMenuOpen;
+      render();
+    } else if (action === 'save') {
+      container.querySelector('#story-editor')?.requestSubmit();
+    } else if (action === 'comment-open') {
+      commentOpen = true;
+      render();
+      container.querySelector('#story-comment-form textarea')?.focus();
     } else if (action === 'access') {
       activeStory = null;
       editing = false;
@@ -501,9 +568,22 @@ window.StoryModule = (() => {
       container.addEventListener('click', onClick);
       container.addEventListener('submit', onSubmit);
       container.addEventListener('change', onChange);
+      container.addEventListener('pointerdown', (event) => {
+        if (!event.target.closest('[data-action="editor-menu"]')) return;
+        editorPressTimer = window.setTimeout(() => {
+          editorLongPressed = true;
+          editorMenuOpen = true;
+          render();
+        }, 520);
+      });
+      const clearPress = () => { if (editorPressTimer) window.clearTimeout(editorPressTimer); editorPressTimer = null; };
+      container.addEventListener('pointerup', clearPress);
+      container.addEventListener('pointercancel', clearPress);
     }
     activeStory = null;
     editing = false;
+    commentOpen = false;
+    editorMenuOpen = false;
     showingReaders = false;
     showingProjects = false;
     error = '';
