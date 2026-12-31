@@ -235,8 +235,6 @@ window.StoryModule = (() => {
     const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
     el.style.top = `${top}px`;
     el.style.height = `${Math.max(120, bottom - top)}px`;
-    const island = container.querySelector('.story-island-wrap');
-    if (island) island.style.bottom = `${Math.max(0, window.innerHeight - bottom) + 16}px`;
   }
 
   function readerPanel() {
@@ -300,9 +298,42 @@ window.StoryModule = (() => {
         <button type="button" data-action="back">Назад в папку</button>
         ${activeStory ? '<button type="button" class="is-danger" data-action="island-delete">Удалить файл</button>' : ''}
       </div>` : ''}
-      <button class="story-island ${dirty ? 'is-dirty' : ''}" type="button" data-action="island-menu" aria-expanded="${editorMenuOpen}"><span class="story-island-dot"></span><span>${busy ? 'Сохраняю…' : dirty ? 'Не сохранено' : editing ? 'Редактор' : 'Чтение'}</span><span class="story-island-caret">⌃</span></button>
     </div>`;
   }
+
+  // Меню открытого файла живёт в верхней капсуле приложения
+  let capsuleSaved = null;
+
+  function paintCapsule() {
+    const capsule = document.getElementById('search-capsule');
+    const text = document.getElementById('search-capsule-text');
+    if (!capsule || !text) return;
+    if (container && isAdmin && (activeStory || editing)) {
+      const title = draft?.title || activeStory?.title || 'Новый файл';
+      if (!capsuleSaved) capsuleSaved = { text: text.textContent, label: capsule.getAttribute('aria-label') };
+      capsuleSaved.title = title;
+      capsule.classList.add('is-file', 'is-story');
+      capsule.classList.toggle('is-dirty', dirty && !busy);
+      capsule.classList.toggle('is-saving', busy);
+      capsule.setAttribute('aria-label', `${title}. ${dirty ? 'Не сохранено. ' : ''}Меню файла`);
+      capsule.setAttribute('aria-expanded', String(editorMenuOpen));
+      text.textContent = `${title} ▾`;
+    } else if (capsuleSaved) {
+      capsule.classList.remove('is-file', 'is-story', 'is-dirty', 'is-saving');
+      capsule.removeAttribute('aria-expanded');
+      capsule.setAttribute('aria-label', capsuleSaved.label || 'Поиск');
+      if (text.textContent === `${capsuleSaved.title} ▾`) text.textContent = capsuleSaved.text;
+      capsuleSaved = null;
+    }
+  }
+
+  document.addEventListener('click', (event) => {
+    if (!capsuleSaved || !event.target.closest('#search-capsule')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    editorMenuOpen = !editorMenuOpen;
+    render();
+  }, true);
 
   function accessModal() {
     const isPublished = draft?.published ?? activeStory?.published ?? false;
@@ -348,6 +379,9 @@ window.StoryModule = (() => {
     container.innerHTML = `${error && (activeStory || showingReaders) ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}${content}${pendingQuote.quote && activeStory && !activeStory.can_view_comments ? '<button class="story-selection-comment" type="button" data-action="comment-open" aria-label="Оставить комментарий">▤</button>' : ''}`;
     markCommentQuotes();
     fitEditor();
+    paintCapsule();
+    const menu = container.querySelector('.story-island-wrap');
+    if (menu) menu.style.top = `${(document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0) + 8}px`;
   }
 
   function selectionChanged() {
@@ -658,9 +692,7 @@ window.StoryModule = (() => {
         if (!field.closest('#story-editor')) return;
         draft = { ...draft, [field.name]: field.value };
         dirty = true;
-        const island = container.querySelector('.story-island');
-        island?.classList.add('is-dirty');
-        if (island) island.children[1].textContent = 'Не сохранено';
+        paintCapsule();
       });
       container.addEventListener('keydown', (event) => {
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && editing) {
@@ -685,6 +717,7 @@ window.StoryModule = (() => {
   function leave() {
     container = null;
     boundTo = null;
+    paintCapsule();
     pendingQuote = { quote: '', prefix: '', suffix: '' };
   }
 
