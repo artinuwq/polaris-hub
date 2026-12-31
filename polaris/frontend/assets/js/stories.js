@@ -20,6 +20,8 @@ window.StoryModule = (() => {
   let editorMenuOpen = false;
   let editorLongPressed = false;
   let editorPressTimer = null;
+  let accessOpen = false;
+  let draft = null;
   let busy = false;
 
   const escapeHTML = (value) => String(value ?? '')
@@ -121,7 +123,7 @@ window.StoryModule = (() => {
     else if (container?.isConnected) render();
   }
 
-  async function openStory(storyId) {
+  async function openStory(storyId, startEditing = isAdmin) {
     busy = true;
     render();
     try {
@@ -129,7 +131,9 @@ window.StoryModule = (() => {
       comments = activeStory.can_view_comments
         ? (await api(`/api/stories/${encodeURIComponent(storyId)}/comments`)).comments || []
         : [];
-      editing = false;
+      editing = startEditing;
+      draft = { title: activeStory.title, body: activeStory.body, project_id: activeStory.project_id, published: activeStory.published };
+      accessOpen = false;
       error = '';
     } catch (err) {
       error = err.message || 'Не удалось открыть историю';
@@ -211,7 +215,7 @@ window.StoryModule = (() => {
   }
 
   function editor() {
-    const story = activeStory || { title: '', body: '', project_id: selectedProjectId, published: false };
+    const story = draft || activeStory || { title: '', body: '', project_id: selectedProjectId, published: false };
     return `
       <form class="card story-editor" id="story-editor">
         <div class="story-editor-top"><span class="story-file-type">MARKDOWN · .md</span><button class="small-button" type="button" data-action="editor-menu">⋯</button></div>
@@ -255,23 +259,18 @@ window.StoryModule = (() => {
   }
 
   function renderDetail() {
-    if (editing) return editor();
+    if (editing) return `${editor()}${storyIsland()}${accessOpen ? accessModal() : ''}`;
+    const visibleStory = draft || activeStory;
     return `
       <div class="story-detail">
         <div class="story-detail-head">
           <button class="small-button" type="button" data-action="back">← К историям</button>
-          ${isAdmin ? `
-            <div class="story-actions">
-              <button class="small-button" type="button" data-action="edit">Изменить</button>
-              <button class="small-button" type="button" data-action="toggle-publish">${activeStory.published ? 'Снять с публикации' : 'Опубликовать'}</button>
-              <button class="small-button ghost" type="button" data-action="delete">Удалить</button>
-            </div>` : ''}
         </div>
         ${isAdmin && success ? `<p class="story-success">${escapeHTML(success)}</p>` : ''}
         <article class="card story-reading ${activeStory.project_theme === 'protocol_alpha' ? 'story-theme-protocol' : 'story-theme-paper'}">
           <p class="story-project-caption">${escapeHTML(activeStory.project_name)} · ${escapeHTML(themeLabel(activeStory.project_theme))}</p>
-          <h1>${escapeHTML(activeStory.title)}</h1>
-          <div class="story-content">${markdownHTML(activeStory.body)}</div>
+          <h1>${escapeHTML(visibleStory.title)}</h1>
+          <div class="story-content">${markdownHTML(visibleStory.body)}</div>
         </article>
         ${isAdmin ? activeStory.can_view_comments ? renderComments() : '<p class="story-muted">Комментарии видны только автору этой истории.</p>' : `
           <section class="card story-comment-form-wrap" ${commentOpen ? '' : 'hidden'}>
@@ -284,7 +283,32 @@ window.StoryModule = (() => {
               <button class="tk-btn primary" type="submit" ${busy ? 'disabled' : ''}>Отправить</button>
             </form>
           </section>`}
-      </div>`;
+      </div>${storyIsland()}${accessOpen ? accessModal() : ''}`;
+  }
+
+  function storyIsland() {
+    if (!isAdmin) return '';
+    return `<div class="story-island-wrap">
+      ${editorMenuOpen ? `<div class="story-island-menu" role="menu">
+        ${isAdmin ? '<button type="button" data-action="island-save">Сохранить</button>' : ''}
+        <button type="button" data-action="island-toggle">Режим ${editing ? 'чтения' : 'редактора'}</button>
+        ${isAdmin ? '<button type="button" data-action="island-access">Доступ</button><button type="button" class="is-danger" data-action="island-delete">Удалить файл</button>' : ''}
+      </div>` : ''}
+      <button class="story-island" type="button" data-action="island-toggle" aria-label="Переключить режим"><span class="story-island-dot"></span><span>${editing ? 'Редактор' : 'Чтение'}</span><span class="story-island-caret">⌃</span></button>
+    </div>`;
+  }
+
+  function accessModal() {
+    const isPublished = draft?.published ?? activeStory?.published ?? false;
+    return `<div class="story-access-overlay" data-action="access-backdrop">
+      <section class="story-access-modal card" role="dialog" aria-modal="true" aria-labelledby="story-access-title">
+        <div class="story-access-modal-head"><div><p class="kicker">Story</p><h2 id="story-access-title">Доступ к файлу</h2></div><button type="button" class="small-button" data-action="access-close" aria-label="Закрыть">×</button></div>
+        <p class="story-muted">${escapeHTML(activeStory?.title || draft?.title || 'Новый файл')}</p>
+        <label class="story-access-toggle"><span><strong>Открытый доступ</strong><small>Опубликованный файл доступен читателям с разрешением Story.</small></span><input type="checkbox" id="story-published-toggle" ${isPublished ? 'checked' : ''} ${activeStory ? '' : 'disabled'} /></label>
+        ${!activeStory ? '<p class="story-muted">Сначала сохраните файл, чтобы настроить доступ.</p>' : ''}
+        <div class="story-access-modal-actions"><button type="button" class="tk-btn" data-action="access-close">Отмена</button><button type="button" class="tk-btn primary" data-action="access-save" ${activeStory ? '' : 'disabled'}>Сохранить</button></div>
+      </section>
+    </div>`;
   }
 
   function render() {
@@ -375,6 +399,7 @@ window.StoryModule = (() => {
         project_id: String(formData.get('project_id') || ''),
         published: formData.has('published'),
       };
+      draft = { ...payload };
       busy = true;
       success = '';
       render();
@@ -387,7 +412,7 @@ window.StoryModule = (() => {
         selectedProjectId = result.project_id || payload.project_id;
         editing = false;
         await loadStories();
-        if (container?.isConnected) await openStory(result.id);
+        if (container?.isConnected) await openStory(result.id, false);
       } catch (err) {
         setError(err.message || 'Не удалось сохранить историю');
       } finally {
@@ -478,7 +503,7 @@ window.StoryModule = (() => {
       return;
     }
     const action = target.dataset.action;
-    if (action === 'editor-menu' && editorLongPressed) {
+    if (action === 'island-toggle' && editorLongPressed) {
       editorLongPressed = false;
       return;
     }
@@ -494,9 +519,47 @@ window.StoryModule = (() => {
     } else if (action === 'new') {
       activeStory = null;
       editing = true;
+      draft = { title: '', body: '', project_id: selectedProjectId, published: false };
       error = '';
       success = '';
       render();
+    } else if (action === 'island-toggle') {
+      if (editing) {
+        const form = container.querySelector('#story-editor');
+        if (form) {
+          const data = new FormData(form);
+          draft = { title: String(data.get('title') || ''), body: String(data.get('body') || ''), project_id: String(data.get('project_id') || selectedProjectId), published: data.has('published') };
+        }
+      }
+      editing = !editing;
+      editorMenuOpen = false;
+      render();
+    } else if (action === 'island-save') {
+      container.querySelector('#story-editor')?.requestSubmit();
+    } else if (action === 'island-access') {
+      accessOpen = true;
+      editorMenuOpen = false;
+      render();
+    } else if (action === 'access-close' || action === 'access-backdrop' && event.target === target) {
+      accessOpen = false;
+      render();
+    } else if (action === 'access-save' && activeStory) {
+      const published = !!container.querySelector('#story-published-toggle')?.checked;
+      try {
+        activeStory = await api(`/api/stories/${encodeURIComponent(activeStory.id)}`, 'PATCH', { published });
+        draft = { ...draft, published };
+        accessOpen = false;
+        await loadStories();
+        if (container?.isConnected) render();
+      } catch (err) { setError(err.message || 'Не удалось изменить доступ'); }
+    } else if (action === 'island-delete' && activeStory && window.confirm('Удалить файл истории?')) {
+      try {
+        await api(`/api/stories/${encodeURIComponent(activeStory.id)}`, 'DELETE');
+        activeStory = null;
+        draft = null;
+        editorMenuOpen = false;
+        await loadStories();
+      } catch (err) { setError(err.message || 'Не удалось удалить файл'); }
     } else if (action === 'edit') {
       editing = true;
       render();
@@ -574,12 +637,12 @@ window.StoryModule = (() => {
       container.addEventListener('submit', onSubmit);
       container.addEventListener('change', onChange);
       container.addEventListener('pointerdown', (event) => {
-        if (!event.target.closest('[data-action="editor-menu"]')) return;
+        if (!event.target.closest('.story-island')) return;
         editorPressTimer = window.setTimeout(() => {
           editorLongPressed = true;
           editorMenuOpen = true;
           render();
-        }, 520);
+        }, 480);
       });
       const clearPress = () => { if (editorPressTimer) window.clearTimeout(editorPressTimer); editorPressTimer = null; };
       container.addEventListener('pointerup', clearPress);

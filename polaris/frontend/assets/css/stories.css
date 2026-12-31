@@ -55,6 +55,31 @@
 .story-content mark.story-annotated { padding: 0 .04em; color: inherit; background: transparent; text-decoration: underline; text-decoration-color: var(--warning); text-decoration-thickness: 2px; text-underline-offset: .2em; }
 .story-selection-comment { position: fixed; z-index: 20; width: 36px; height: 36px; border: 1px solid var(--border); border-radius: 50%; color: var(--text); background: var(--surface-raised); box-shadow: var(--shadow); cursor: pointer; }
 .story-comment-form-wrap[hidden] { display: none; }
+.story-page:has(.story-editor) { padding: 0; }
+.story-editor { position: fixed; z-index: 31; top: 96px; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; gap: 12px; overflow: auto; padding: 18px max(18px, calc((100vw - 760px) / 2)) 92px; border: 0; border-top: 1px solid var(--border-soft); border-radius: 0; background: var(--background); box-shadow: none; }
+.story-editor-top, .story-editor .story-field:has(select[name="project_id"]), .story-editor .story-check, .story-editor .story-actions { display: none; }
+.story-editor .story-field:has(input[name="title"]) { flex: 0 0 auto; }
+.story-editor .story-field:has(input[name="title"]) .st-input { min-height: 48px; font-size: 1.15rem; font-weight: 650; }
+.story-editor .story-field:has(textarea[name="body"]) { flex: 1 1 auto; min-height: 0; color: var(--text-muted); font-size: var(--fs-xs); }
+.story-editor-body { flex: 1 1 auto; width: 100%; min-height: 45vh; resize: none; padding: 14px; border: 1px solid var(--border-soft); border-radius: var(--radius-md); background: var(--surface); color: var(--text); font: 16px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.story-island-wrap { position: fixed; z-index: 42; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.story-island { display: inline-flex; align-items: center; gap: 9px; min-height: 48px; padding: 0 16px; border: 1px solid var(--glass-border, var(--border)); border-radius: 999px; background: var(--glass-bg, var(--surface)); color: var(--text); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); cursor: pointer; touch-action: manipulation; }
+.story-island-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 12px rgba(90,184,255,.55); }
+.story-island-caret { color: var(--text-muted); font-size: 18px; }
+.story-island-menu { display: grid; min-width: 190px; padding: 6px; border: 1px solid var(--glass-border, var(--border)); border-radius: var(--radius-lg); background: var(--surface-raised); box-shadow: var(--shadow); }
+.story-island-menu button { padding: 12px 14px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); text-align: left; cursor: pointer; }
+.story-island-menu button:active, .story-island-menu button:hover { background: rgba(255,255,255,.06); }
+.story-island-menu button.is-danger { color: var(--error); }
+.story-access-overlay { position: fixed; z-index: 60; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(3,5,9,.62); -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); }
+.story-access-modal { width: min(100%, 440px); padding: 20px; }
+.story-access-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.story-access-modal-head h2 { margin: 0; }
+.story-access-toggle { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 20px 0; padding: 14px; border: 1px solid var(--border-soft); border-radius: var(--radius-md); background: var(--surface-raised); }
+.story-access-toggle span { display: grid; gap: 5px; }
+.story-access-toggle small { color: var(--text-muted); line-height: 1.4; }
+.story-access-toggle input { width: 22px; height: 22px; accent-color: var(--primary); }
+.story-access-modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 600px) { .story-editor { top: 96px; padding: 12px 14px 90px; } .story-island-wrap { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); } }
 .story-reading.story-theme-protocol {
   color: #d4e1e7;
   background:
