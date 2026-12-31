@@ -112,7 +112,7 @@ window.HomeModule = (() => {
     const items = [];
     if (data.tasks) {
       const today = isoDate(new Date());
-      const due = data.tasks.filter((task) => task.status !== 'done' && task.date && task.date <= today).length;
+      const due = data.tasks.filter((task) => task.status !== 'done' && ['fire', 'important'].includes(task.priority) && task.date && task.date <= today).length;
       if (due) items.push({ view: 'tasks', text: `Сегодня ${due} ${plural(due, 'важное дело', 'важных дела', 'важных дел')}` });
     }
     const upcoming = nextEvent();

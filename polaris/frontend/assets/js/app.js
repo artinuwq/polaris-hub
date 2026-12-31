@@ -272,10 +272,7 @@
   }
 
   function openDrawer() {
-    if (!state.authenticated) return;
-    state.drawerOpen = true;
-    state.searchOpen = false;
-    syncOverlays();
+    return;
   }
 
   function closeDrawer() {
@@ -284,12 +281,7 @@
   }
 
   function toggleDrawer() {
-    if (!state.authenticated) return;
-    state.drawerOpen = !state.drawerOpen;
-    if (state.drawerOpen) {
-      state.searchOpen = false;
-    }
-    syncOverlays();
+    return;
   }
 
   function openSearch() {
@@ -388,7 +380,7 @@
         const tasks = payload.tasks || payload.data?.tasks || [];
         const today = new Date();
         const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-        const important = tasks.filter((task) => task.status !== 'done' && task.date && task.date <= date);
+        const important = tasks.filter((task) => task.status !== 'done' && ['fire', 'important'].includes(task.priority) && task.date && task.date <= date);
         if (important.length) message = { text: `Сегодня ${important.length} ${important.length === 1 ? 'важное дело' : 'важных дел'}`, view: 'tasks' };
         if (!message && (viewId === 'calendar' || viewId === 'email')) {
           const eventsPayload = await request('/api/calendar/upcoming?days_ahead=1');
@@ -474,6 +466,7 @@
   }
 
   function renderDrawer() {
+    return;
     const items = visibleNavItems();
     const primary = items.filter((item) => !item.footer);
     const footer = items.filter((item) => item.footer);
@@ -577,7 +570,7 @@
     return `
       ${renderNotice()}
       <div class="spaces-home">
-        <div id="home-context" class="home-context" aria-label="Важная информация"></div>
+        <section class="home-important"><h2>Важное</h2><div id="home-context" class="home-context" aria-label="Важная информация"></div></section>
         <section class="space-group"><h2>Планирование</h2><div class="space-grid">
           ${spaceCard('time', 'Time Management', 'Дела, календарь, финансы и почта', 'calendar')}
           ${spaceCard('journey', 'Polaris Journey', 'Личный дневник и заметки', 'book', true)}
@@ -612,14 +605,13 @@
     if (!nav) return;
     const visible = currentSpaceViews().filter((id) => visibleNavItems().some((item) => item.id === id));
     nav.hidden = !state.authenticated || state.currentView === 'polaris-home' || !visible.length;
+    document.body.classList.toggle('has-mobile-nav', !nav.hidden);
     const home = { id: 'polaris-home', label: 'Домой', subtitle: 'Пространства', icon: 'star' };
-    const items = [home, ...visible.slice(0, 2), '__add__', ...visible.slice(2, 4)];
-    nav.innerHTML = items.map((id) => {
-      if (id === '__add__') return '<button class="mobile-nav-add" type="button" data-action="space-add" aria-label="Добавить">+</button>';
-      const meta = typeof id === 'object' ? id : getViewMeta(id);
-      const viewId = typeof id === 'object' ? id.id : id;
+    const renderItem = (viewId) => {
+      const meta = getViewMeta(viewId);
       return `<button type="button" class="mobile-nav-item${viewId === state.currentView ? ' active' : ''}" data-view="${viewId}" aria-label="${escapeHTML(meta.label)}"><span class="icon" data-icon="${meta.icon}"></span><span>${escapeHTML(meta.label)}</span></button>`;
-    }).join('');
+    };
+    nav.innerHTML = `<button type="button" class="mobile-nav-item mobile-nav-home" data-view="${home.id}" aria-label="${home.label}"><span class="icon" data-icon="${home.icon}"></span><span>${home.label}</span></button><div class="mobile-nav-main"><div class="mobile-nav-side">${visible.slice(0, 2).map(renderItem).join('')}</div><button class="mobile-nav-add" type="button" data-action="space-add" aria-label="Добавить">+</button><div class="mobile-nav-side">${visible.slice(2, 4).map(renderItem).join('')}</div></div>`;
     hydrateIcons(nav);
   }
 
@@ -638,13 +630,22 @@
   }
 
   function openSpaceAction() {
+    if (state.currentView === 'other-space' || state.currentView === 'story' || state.currentView === 'meme') {
+      const overlay = document.createElement('div');
+      overlay.className = 'space-action-overlay';
+      overlay.innerHTML = `<div class="space-action-sheet" role="dialog" aria-modal="true"><div class="space-action-grabber"></div><h2>Other</h2><button type="button" class="space-action-option" data-view="story">Открыть Story</button><button type="button" class="space-action-option" data-view="meme">Открыть Meme</button><button type="button" class="space-action-cancel" data-close-space-action>Отмена</button></div>`;
+      document.body.append(overlay);
+      window.PolarisBack?.push('space-action', () => overlay.remove());
+      return;
+    }
     const actions = { tasks: ['Новая задача', 'tk-create', 'tasks'], calendar: ['Новое событие', 'open-add-event', 'calendar'], finance: ['Новый платёж', 'open-add-payment', 'finance'], servers: ['Добавить сервер', 'open-add-server', 'servers'] };
     const target = actions[state.currentView] || (currentSpaceViews().some((id) => id === 'tasks') ? actions.tasks : actions[currentSpaceViews()[0]]);
-    if (!target) return;
-    const [label, action, targetView] = target;
     const overlay = document.createElement('div');
     overlay.className = 'space-action-overlay';
-    overlay.innerHTML = `<div class="space-action-sheet" role="dialog" aria-modal="true"><div class="space-action-grabber"></div><h2>Быстрое действие</h2><button type="button" class="space-action-option" data-run-action="${action}" data-run-view="${targetView}">${label}</button><button type="button" class="space-action-cancel" data-close-space-action>Отмена</button></div>`;
+    const option = target
+      ? `<button type="button" class="space-action-option" data-run-action="${target[1]}" data-run-view="${target[2]}">${target[0]}</button>`
+      : currentSpaceViews().map((view) => `<button type="button" class="space-action-option" data-view="${view}">Открыть ${escapeHTML(getViewMeta(view).label)}</button>`).join('');
+    overlay.innerHTML = `<div class="space-action-sheet" role="dialog" aria-modal="true"><div class="space-action-grabber"></div><h2>Быстрое действие</h2>${option}<button type="button" class="space-action-cancel" data-close-space-action>Отмена</button></div>`;
     document.body.append(overlay);
     window.PolarisBack?.push('space-action', () => overlay.remove());
   }
@@ -1297,6 +1298,10 @@
     }
     const viewButton = event.target.closest('[data-view]');
     if (viewButton) {
+      if (viewButton.closest('.space-action-overlay')) {
+        document.querySelector('.space-action-overlay')?.remove();
+        window.PolarisBack?.pop('space-action');
+      }
       setView(viewButton.dataset.view);
       return;
     }
