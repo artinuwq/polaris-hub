@@ -20,6 +20,7 @@
   <body>  
     <div class="app-shell"> 
       <header class="topbar">
+        <button class="mobile-home-link" type="button" data-view="polaris-home" aria-label="Все пространства">‹</button>
         <button id="drawer-toggle" class="icon-button" type="button" aria-label="Открыть навигацию">
           <span class="icon" data-icon="menu" aria-hidden="true"></span>
         </button>
@@ -53,6 +54,7 @@
           <div class="skeleton-line"></div>
         </section>
       </main>
+      <nav id="mobile-nav" class="mobile-nav" aria-label="Навигация пространства" hidden></nav>
     </div>
 
     <aside id="drawer" class="drawer" aria-label="Навигация" aria-hidden="true">

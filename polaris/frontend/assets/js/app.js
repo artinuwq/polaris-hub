@@ -132,6 +132,15 @@
     { id: 'settings', label: 'Настройки', subtitle: 'Почта и обновление', icon: 'settings', footer: true },
   ];
 
+  const SPACE_VIEWS = {
+    time: ['tasks', 'calendar', 'finance', 'email'],
+    infrastructure: ['servers'],
+    home: ['home'],
+    files: ['files', 'storage'],
+    community: ['story', 'meme'],
+    overview: ['attention', 'athena', 'settings'],
+  };
+
   const state = {
     authenticated: false,
     authChecked: false, // проверка доступа завершена
@@ -140,7 +149,8 @@
     authMessage: 'Проверяю доступ…',
     isAdmin: null,
     user: null,
-    currentView: 'attention',
+    currentView: 'polaris-home',
+    contextBar: null,
     drawerOpen: false,
     searchOpen: false,
     searchQuery: '',
@@ -195,13 +205,15 @@
   }
 
   function getViewMeta(viewId) {
+    if (viewId === 'polaris-home') return { id: viewId, label: 'Polaris', subtitle: 'Ваши пространства', icon: 'star' };
     return NAV_ITEMS.find((item) => item.id === viewId) || NAV_ITEMS[0];
   }
 
   function visibleNavItems() {
-    if (!state.authChecked || state.isAdmin) return NAV_ITEMS;
+    const home = { id: 'polaris-home', label: 'Polaris', subtitle: 'Пространства', icon: 'star' };
+    if (!state.authChecked || state.isAdmin) return [home, ...NAV_ITEMS];
     if (!state.authenticated) return [];
-    return NAV_ITEMS.filter((item) => item.id === 'story');
+    return [home, ...NAV_ITEMS.filter((item) => item.id === 'story')];
   }
 
   function updateTopbar() {
@@ -326,10 +338,12 @@
   function setView(viewId) {
     if (state.authChecked && !visibleNavItems().some((item) => item.id === viewId)) return;
     state.currentView = viewId;
+    renderMobileNav();
     closeDrawer();
     closeSearch();
     updateTopbar();
     renderMain();
+    refreshContextBar(viewId);
 
     // Initialize tasks module when navigating to tasks view
     if (viewId === 'tasks' && window.TasksModule) {
@@ -351,6 +365,57 @@
       window.ServersModule.init('servers-container');
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function refreshContextBar(viewId) {
+    const timeViews = ['tasks', 'calendar', 'finance', 'email'];
+    const infraViews = ['servers'];
+    if (![...timeViews, ...infraViews].includes(viewId)) {
+      state.contextBar = null;
+      return;
+    }
+    const expectedView = viewId;
+    let message = null;
+    try {
+      if (infraViews.includes(viewId)) {
+        const payload = await request('/api/v1/servers');
+        const servers = payload.servers || payload.data?.servers || [];
+        const offline = servers.filter((server) => ['offline', 'error'].includes(server.status)).length;
+        if (servers.length && offline) message = { text: `${servers.length - offline} из ${servers.length} серверов онлайн`, view: 'servers' };
+      } else {
+        const payload = await request('/api/tasks');
+        const tasks = payload.tasks || payload.data?.tasks || [];
+        const today = new Date();
+        const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+        const important = tasks.filter((task) => task.status !== 'done' && task.date && task.date <= date);
+        if (important.length) message = { text: `Сегодня ${important.length} ${important.length === 1 ? 'важное дело' : 'важных дел'}`, view: 'tasks' };
+        if (!message && (viewId === 'calendar' || viewId === 'email')) {
+          const eventsPayload = await request('/api/calendar/upcoming?days_ahead=1');
+          const days = eventsPayload.upcoming || eventsPayload.data?.upcoming || [];
+          const event = days.flatMap((day) => day.events || []).find((item) => item.type === 'event');
+          if (event) message = { text: `Ближайшее событие: ${event.title}`, view: 'calendar' };
+        }
+        if (!message && viewId === 'finance') {
+          const paymentPayload = await request('/api/finance/summary');
+          const payment = paymentPayload.next_payment || paymentPayload.data?.next_payment;
+          if (payment) message = { text: `Ближайший платёж: ${payment.name || payment.title}`, view: 'finance' };
+        }
+      }
+    } catch (_) {
+      message = null;
+    }
+    if (state.currentView !== expectedView) return;
+    state.contextBar = message;
+    renderMain();
+    if (viewId === 'tasks' && window.TasksModule) window.TasksModule.init('tasks-container');
+    if (viewId === 'calendar' && window.CalendarModule) window.CalendarModule.init('calendar-container');
+    if (viewId === 'finance' && window.FinanceModule) window.FinanceModule.init('finance-container');
+    if (viewId === 'servers' && window.ServersModule) window.ServersModule.init('servers-container');
+  }
+
+  function renderContextBar() {
+    if (!state.contextBar) return '';
+    return `<button type="button" class="context-bar" data-view="${escapeHTML(state.contextBar.view)}"><span class="context-bar-label">Сегодня</span><span>${escapeHTML(state.contextBar.text)}</span><span aria-hidden="true">›</span></button>`;
   }
 
   function toggleActionBusy(busy) {
@@ -510,8 +575,65 @@
   function renderHomeView() {
     return `
       ${renderNotice()}
-      <div id="home-container" class="home-page"></div>
+      <div class="spaces-home">
+        <div class="spaces-welcome"><p class="eyebrow">POLARIS HUB</p><h1>Ваши пространства</h1><p>Выберите приложение для продолжения.</p></div>
+        <section class="space-group"><h2>Планирование</h2><div class="space-grid">
+          ${spaceCard('time', 'Time Management', 'Дела, календарь, финансы и почта', 'calendar')}
+          ${spaceCard('journey', 'Polaris Journey', 'Личный дневник и заметки', 'book', true)}
+        </div></section>
+        <section class="space-group"><h2>Система</h2><div class="space-grid">
+          ${spaceCard('infrastructure', 'Infrastructure', 'Серверы и мониторинг', 'servers')}
+          ${spaceCard('home', 'Умный дом', 'Home Assistant', 'home')}
+          ${spaceCard('files', 'Файлы и хранилище', 'Файлы, S3 и ключи доступа', 'folder')}
+        </div></section>
+        <section class="space-group"><h2>Ещё</h2><div class="space-grid">
+          ${spaceCard('community', 'Истории и Meme', 'Истории и материалы для Telegram', 'image')}
+          ${spaceCard('overview', 'Обзор и настройки', 'Сводка, Athena и настройки', 'star')}
+        </div></section>
+      </div>
     `;
+  }
+
+  function spaceCard(id, title, subtitle, icon, comingSoon = false) {
+    return `<button type="button" class="space-card${comingSoon ? ' is-coming-soon' : ''}" ${comingSoon ? 'disabled' : `data-space="${id}"`}>
+      <span class="space-card-icon icon" data-icon="${icon}" aria-hidden="true"></span><span class="space-card-copy"><strong>${title}</strong><span>${subtitle}</span></span>${comingSoon ? '<span class="space-badge">В разработке</span>' : '<span class="space-arrow">›</span>'}
+    </button>`;
+  }
+
+  function currentSpaceViews() {
+    const entry = Object.entries(SPACE_VIEWS).find(([, views]) => views.includes(state.currentView));
+    return entry ? entry[1] : [];
+  }
+
+  function renderMobileNav() {
+    const nav = document.getElementById('mobile-nav');
+    if (!nav) return;
+    const visible = currentSpaceViews().filter((id) => visibleNavItems().some((item) => item.id === id));
+    nav.hidden = !state.authenticated || state.currentView === 'polaris-home' || !visible.length;
+    const items = visible.slice(0, 2).concat(['__add__'], visible.slice(2, 4));
+    nav.innerHTML = items.map((id) => {
+      if (id === '__add__') return '<button class="mobile-nav-add" type="button" data-action="space-add" aria-label="Добавить">+</button>';
+      const meta = getViewMeta(id);
+      return `<button type="button" class="mobile-nav-item${id === state.currentView ? ' active' : ''}" data-view="${id}" aria-label="${escapeHTML(meta.label)}"><span class="icon" data-icon="${meta.icon}"></span><span>${escapeHTML(meta.label)}</span></button>`;
+    }).join('');
+    hydrateIcons(nav);
+  }
+
+  function openSpace(id) {
+    const first = SPACE_VIEWS[id]?.find((view) => visibleNavItems().some((item) => item.id === view));
+    if (first) setView(first);
+  }
+
+  function openSpaceAction() {
+    const actions = { tasks: ['Новая задача', 'tk-create', 'tasks'], calendar: ['Новое событие', 'open-add-event', 'calendar'], finance: ['Новый платёж', 'open-add-payment', 'finance'], servers: ['Добавить сервер', 'open-add-server', 'servers'] };
+    const target = actions[state.currentView] || (currentSpaceViews().some((id) => id === 'tasks') ? actions.tasks : actions[currentSpaceViews()[0]]);
+    if (!target) return;
+    const [label, action, targetView] = target;
+    const overlay = document.createElement('div');
+    overlay.className = 'space-action-overlay';
+    overlay.innerHTML = `<div class="space-action-sheet" role="dialog" aria-modal="true"><div class="space-action-grabber"></div><h2>Быстрое действие</h2><button type="button" class="space-action-option" data-run-action="${action}" data-run-view="${targetView}">${label}</button><button type="button" class="space-action-cancel" data-close-space-action>Отмена</button></div>`;
+    document.body.append(overlay);
+    window.PolarisBack?.push('space-action', () => overlay.remove());
   }
 
   function renderUpdateBlock() {
@@ -552,6 +674,7 @@
     if (view.id === 'tasks') {
       return `
         ${renderNotice()}
+        ${renderContextBar()}
         <div id="tasks-container" class="tasks-page"></div>
       `;
     }
@@ -594,6 +717,7 @@
     if (view.id === 'email') {
       return `
         ${renderNotice()}
+        ${renderContextBar()}
         <div id="email-container" class="email-page"></div>
       `;
     }
@@ -601,6 +725,7 @@
     if (view.id === 'calendar') {
       return `
         ${renderNotice()}
+        ${renderContextBar()}
         <div id="calendar-container" class="calendar-page"></div>
       `;
     }
@@ -608,6 +733,7 @@
     if (view.id === 'finance') {
       return `
         ${renderNotice()}
+        ${renderContextBar()}
         <div id="finance-container" class="finance-page"></div>
       `;
     }
@@ -615,6 +741,7 @@
     if (view.id === 'servers') {
       return `
         ${renderNotice()}
+        ${renderContextBar()}
         <div id="servers-container" class="servers-page"></div>
       `;
     }
@@ -690,10 +817,13 @@
 
     const view = getViewMeta(state.currentView);
     elements.mainContent.innerHTML = state.authenticated
-      ? state.currentView === 'attention'
+      ? state.currentView === 'polaris-home'
         ? renderHomeView()
-        : renderModuleView(view)
+        : state.currentView === 'attention'
+          ? `<div id="home-container" class="home-page"></div>`
+          : renderModuleView(view)
       : renderAccessGate();
+    renderMobileNav();
 
     document.body.classList.toggle('is-unauthorized', state.authChecked && !state.authenticated);
 
@@ -1098,7 +1228,7 @@
       state.authenticated = true;
       state.authChecked = true;
       state.isAdmin = payload.data?.is_admin === true;
-      if (!state.isAdmin) state.currentView = 'story';
+      if (!state.isAdmin) state.currentView = 'polaris-home';
       state.authMode = normalizeAuthMode(payload.data?.auth || state.authMode);
       state.user = payload.user || payload.data || null;
       state.authMessage = payload.message || 'Доступ разрешен.';
@@ -1131,6 +1261,24 @@
   });
 
   document.addEventListener('click', (event) => {
+    const spaceButton = event.target.closest('[data-space]');
+    if (spaceButton) { openSpace(spaceButton.dataset.space); return; }
+    if (event.target.closest('[data-action="space-add"]')) { openSpaceAction(); return; }
+    const runAction = event.target.closest('[data-run-action]');
+    if (runAction) {
+      const action = runAction.dataset.runAction;
+      const view = runAction.dataset.runView;
+      document.querySelector('.space-action-overlay')?.remove();
+      window.PolarisBack?.pop('space-action');
+      if (state.currentView !== view) setView(view);
+      setTimeout(() => document.querySelector(`#${view}-container [data-action="${action}"]`)?.click(), 0);
+      return;
+    }
+    if (event.target.closest('[data-close-space-action]') || event.target.classList.contains('space-action-overlay')) {
+      document.querySelector('.space-action-overlay')?.remove();
+      window.PolarisBack?.pop('space-action');
+      return;
+    }
     const viewButton = event.target.closest('[data-view]');
     if (viewButton) {
       setView(viewButton.dataset.view);
