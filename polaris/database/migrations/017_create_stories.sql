@@ -3,18 +3,36 @@ CREATE TABLE IF NOT EXISTS story_readers (
     created_at  TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS stories (
+CREATE TABLE IF NOT EXISTS story_projects (
     id          TEXT PRIMARY KEY,
-    title       TEXT NOT NULL,
-    body        TEXT NOT NULL,
-    owner_id    INTEGER NOT NULL,
-    published   INTEGER NOT NULL DEFAULT 0,
-    created_at  TEXT NOT NULL,
-    updated_at  TEXT NOT NULL
+    name        TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    theme       TEXT NOT NULL CHECK (theme IN ('protocol_alpha', 'architect')),
+    folder_key  TEXT NOT NULL UNIQUE,
+    created_at  TEXT NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_stories_published_updated
-    ON stories(published, updated_at DESC);
+INSERT OR IGNORE INTO story_projects (id, name, theme, folder_key, created_at)
+VALUES (
+    '00000000-0000-0000-0000-000000000001',
+    'Общие истории',
+    'architect',
+    'projects/Общие истории--default',
+    datetime('now')
+);
+
+CREATE TABLE IF NOT EXISTS stories (
+    id                  TEXT PRIMARY KEY,
+    title               TEXT NOT NULL,
+    project_id          TEXT NOT NULL REFERENCES story_projects(id),
+    storage_object_id   TEXT NOT NULL,
+    owner_id            INTEGER NOT NULL,
+    published           INTEGER NOT NULL DEFAULT 0,
+    created_at          TEXT NOT NULL,
+    updated_at          TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_stories_project_published_updated
+    ON stories(project_id, published, updated_at DESC);
 
 CREATE TABLE IF NOT EXISTS story_comments (
     id              TEXT PRIMARY KEY,

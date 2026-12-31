@@ -1,11 +1,17 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from polaris.infra.settings import Settings
 from polaris.integrations.telegram.auth import TelegramWebAppUser, authenticate_webapp
 from polaris.modules.stories import repository
+from polaris.modules.stories.service import (
+    DEFAULT_PROJECT_ID,
+    THEMES,
+    StoryServiceError,
+    get_story_service,
+)
 from polaris.shared.auth import require_admin
 from polaris.shared.exceptions import AuthorizationError
 
@@ -16,13 +22,20 @@ settings = Settings.from_env()
 class StoryInput(BaseModel):
     title: str = Field(min_length=1, max_length=160)
     body: str = Field(min_length=1, max_length=200_000)
+    project_id: str = DEFAULT_PROJECT_ID
     published: bool = False
 
 
 class StoryUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=160)
     body: str | None = Field(default=None, min_length=1, max_length=200_000)
+    project_id: str | None = None
     published: bool | None = None
+
+
+class ProjectInput(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    theme: str
 
 
 class ReaderInput(BaseModel):
@@ -67,10 +80,37 @@ def _require_commenter(user: TelegramWebAppUser | None) -> TelegramWebAppUser:
     return user
 
 
+def _run(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except StoryServiceError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+
+
+def _project_payload(project: dict) -> dict:
+    return {key: project[key] for key in ("id", "name", "theme", "created_at", "story_count") if key in project}
+
+
+def _story_payload(story: dict, *, include_body: bool = False) -> dict:
+    fields = ("id", "title", "project_id", "project_name", "project_theme",
+              "published", "created_at", "updated_at", "can_view_comments", "storage_warning")
+    result = {key: story[key] for key in fields if key in story}
+    if include_body:
+        result["body"] = story["body"]
+    return result
+
+
 @router.get("")
-def list_stories(user: TelegramWebAppUser | None = Depends(require_story_access)):
-    stories = repository.list_stories(published_only=not _is_admin(user))
-    return {"success": True, "data": {"stories": stories}}
+def list_stories(
+    project_id: str | None = Query(default=None),
+    user: TelegramWebAppUser | None = Depends(require_story_access),
+):
+    stories = _run(
+        get_story_service().list_stories,
+        published_only=not _is_admin(user),
+        project_id=project_id,
+    )
+    return {"success": True, "data": {"stories": [_story_payload(story) for story in stories]}}
 
 
 @router.post("")
@@ -79,8 +119,29 @@ def create_story(body: StoryInput = Body(...), _user: TelegramWebAppUser | None 
     if not title or not body.body.strip():
         raise HTTPException(status_code=422, detail="Название и текст истории не могут быть пустыми")
     owner_id = _user.id if _user is not None else (settings.telegram_admin_ids[0] if settings.telegram_admin_ids else 0)
-    story = repository.create_story(title, body.body, body.published, owner_id)
-    return {"success": True, "data": story}
+    story = _run(
+        get_story_service().create_story,
+        title,
+        body.body,
+        body.project_id,
+        body.published,
+        owner_id,
+    )
+    return {"success": True, "data": _story_payload(story)}
+
+
+@router.get("/projects")
+def list_projects(user: TelegramWebAppUser | None = Depends(require_story_access)):
+    projects = _run(get_story_service().list_projects, published_only=not _is_admin(user))
+    return {"success": True, "data": {"projects": [_project_payload(project) for project in projects]}}
+
+
+@router.post("/projects")
+def create_project(body: ProjectInput = Body(...), _user: TelegramWebAppUser | None = Depends(require_admin)):
+    if body.theme not in THEMES:
+        raise HTTPException(status_code=422, detail="Выберите одну из доступных тем оформления")
+    project = _run(get_story_service().create_project, body.name, body.theme)
+    return {"success": True, "data": _project_payload(project)}
 
 
 @router.get("/access")
@@ -137,13 +198,15 @@ def add_comment(
 
 @router.get("/{story_id}")
 def get_story(story_id: str, user: TelegramWebAppUser | None = Depends(require_story_access)):
-    story = repository.get_story(story_id)
-    if story is None or (not story["published"] and not _is_admin(user)):
+    story = _run(
+        get_story_service().get_story,
+        story_id,
+        published_only=not _is_admin(user),
+    )
+    if story is None:
         raise HTTPException(status_code=404, detail="История не найдена")
     story["can_view_comments"] = user is None or user.id == story["owner_id"]
-    if not _is_admin(user):
-        story.pop("owner_id")
-    return {"success": True, "data": story}
+    return {"success": True, "data": _story_payload(story, include_body=True)}
 
 
 @router.patch("/{story_id}")
@@ -152,27 +215,30 @@ def update_story(
     body: StoryUpdate = Body(...),
     _user: TelegramWebAppUser | None = Depends(require_admin),
 ):
-    if body.title is None and body.body is None and body.published is None:
+    if body.title is None and body.body is None and body.project_id is None and body.published is None:
         raise HTTPException(status_code=422, detail="Укажите хотя бы одно поле для изменения")
     if body.title is not None and not body.title.strip():
         raise HTTPException(status_code=422, detail="Название не может быть пустым")
     if body.body is not None and not body.body.strip():
         raise HTTPException(status_code=422, detail="Текст истории не может быть пустым")
-    story = repository.update_story(
+    story = _run(
+        get_story_service().update_story,
         story_id,
         title=body.title.strip() if body.title is not None else None,
         body=body.body,
+        project_id=body.project_id,
         published=body.published,
     )
     if story is None:
         raise HTTPException(status_code=404, detail="История не найдена")
-    return {"success": True, "data": story}
+    return {"success": True, "data": _story_payload(story)}
 
 
 @router.delete("/{story_id}")
 def delete_story(story_id: str, _user: TelegramWebAppUser | None = Depends(require_admin)):
-    if not repository.delete_story(story_id):
+    result = _run(get_story_service().delete_story, story_id)
+    if result is None:
         raise HTTPException(status_code=404, detail="История не найдена")
-    return {"success": True, "data": {"deleted": story_id}}
+    return {"success": True, "data": result}
 
 

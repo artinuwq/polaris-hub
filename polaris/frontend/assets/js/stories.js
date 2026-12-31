@@ -5,11 +5,14 @@ window.StoryModule = (() => {
   let boundTo = null;
   let isAdmin = false;
   let stories = [];
+  let projects = [];
+  let selectedProjectId = '';
   let activeStory = null;
   let comments = [];
   let readers = [];
   let editing = false;
   let showingReaders = false;
+  let showingProjects = false;
   let pendingQuote = { quote: '', prefix: '', suffix: '' };
   let error = '';
   let success = '';
@@ -52,15 +55,36 @@ window.StoryModule = (() => {
     render();
   }
 
+  async function loadProjects() {
+    try {
+      const result = await api('/api/stories/projects');
+      projects = result.projects || [];
+      if (!projects.some((project) => project.id === selectedProjectId)) {
+        selectedProjectId = projects[0]?.id || '';
+      }
+      error = '';
+      return true;
+    } catch (err) {
+      error = err.message || 'Не удалось загрузить папки историй';
+      return false;
+    }
+  }
+
   async function loadStories() {
     try {
-      const result = await api('/api/stories');
+      const query = selectedProjectId ? `?project_id=${encodeURIComponent(selectedProjectId)}` : '';
+      const result = await api(`/api/stories${query}`);
       stories = result.stories || [];
       error = '';
     } catch (err) {
       error = err.message || 'Не удалось загрузить истории';
     }
     if (container?.isConnected) render();
+  }
+
+  async function loadWorkspace() {
+    if (await loadProjects()) await loadStories();
+    else if (container?.isConnected) render();
   }
 
   async function openStory(storyId) {
@@ -103,10 +127,62 @@ window.StoryModule = (() => {
       </button>`).join('')}</div>`;
   }
 
+  function themeLabel(theme) {
+    return theme === 'protocol_alpha' ? 'Протокол Альфа' : 'Бумага для архитекторов';
+  }
+
+  function projectPicker() {
+    if (projects.length < 2) return '';
+    return `<label class="story-project-picker">Папка
+      <select class="st-input" id="story-project-filter">${projects.map((project) => `
+        <option value="${escapeHTML(project.id)}" ${project.id === selectedProjectId ? 'selected' : ''}>
+          ${escapeHTML(project.name)}
+        </option>`).join('')}
+      </select>
+    </label>`;
+  }
+
+  function projectOptions(selectedId) {
+    return projects.map((project) => `
+      <option value="${escapeHTML(project.id)}" ${project.id === selectedId ? 'selected' : ''}>
+        ${escapeHTML(project.name)} · ${escapeHTML(themeLabel(project.theme))}
+      </option>`).join('');
+  }
+
+  function projectPanel() {
+    return `<section class="card story-projects">
+      <div class="story-detail-head">
+        <div><h1>Папки проектов</h1><p class="story-muted">У каждой папки своя тема читателя. Папок можно создавать сколько угодно.</p></div>
+        <button class="small-button" type="button" data-action="back">К историям</button>
+      </div>
+      ${error ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}
+      <form class="story-project-form" id="story-project-form">
+        <label class="story-field">Название папки
+          <input class="st-input" name="name" maxlength="80" required placeholder="Протокол Альфа" />
+        </label>
+        <label class="story-field">Оформление читателя
+          <select class="st-input" name="theme">
+            <option value="protocol_alpha">Протокол Альфа · футуристичное</option>
+            <option value="architect">Архитекторы · бумажное</option>
+          </select>
+        </label>
+        <button class="tk-btn primary" type="submit">Создать папку</button>
+      </form>
+      <div class="story-project-list">${projects.map((project) => `
+        <article class="story-project-item">
+          <strong>${escapeHTML(project.name)}</strong>
+          <span>${escapeHTML(themeLabel(project.theme))} · ${escapeHTML(project.story_count || 0)} историй</span>
+        </article>`).join('')}</div>
+    </section>`;
+  }
+
   function editor() {
-    const story = activeStory || { title: '', body: '', published: false };
+    const story = activeStory || { title: '', body: '', project_id: selectedProjectId, published: false };
     return `
       <form class="card story-editor" id="story-editor">
+        <label class="story-field">Папка проекта
+          <select class="st-input" name="project_id" required>${projectOptions(story.project_id)}</select>
+        </label>
         <label class="story-field">Название
           <input class="st-input" name="title" maxlength="160" required value="${escapeHTML(story.title)}" />
         </label>
@@ -155,7 +231,9 @@ window.StoryModule = (() => {
               <button class="small-button ghost" type="button" data-action="delete">Удалить</button>
             </div>` : ''}
         </div>
-        <article class="card story-reading">
+        ${isAdmin && success ? `<p class="story-success">${escapeHTML(success)}</p>` : ''}
+        <article class="card story-reading ${activeStory.project_theme === 'protocol_alpha' ? 'story-theme-protocol' : 'story-theme-paper'}">
+          <p class="story-project-caption">${escapeHTML(activeStory.project_name)} · ${escapeHTML(themeLabel(activeStory.project_theme))}</p>
           <h1>${escapeHTML(activeStory.title)}</h1>
           <div class="story-content">${escapeHTML(activeStory.body)}</div>
         </article>
@@ -187,14 +265,22 @@ window.StoryModule = (() => {
             </form>
             ${readerPanel()}
           </section>`
+        : showingProjects && isAdmin
+          ? projectPanel()
         : `<header class="story-toolbar">
             <div><p class="kicker">Other</p><h1>Истории</h1></div>
-            ${isAdmin ? `<div class="story-actions">
-              <button class="small-button" type="button" data-action="access">Доступ</button>
-              <button class="small-button primary" type="button" data-action="new">Новая история</button>
-            </div>` : ''}
+            <div class="story-toolbar-controls">
+              ${projectPicker()}
+              ${isAdmin ? `<div class="story-actions">
+                <button class="small-button" type="button" data-action="access">Доступ</button>
+                <button class="small-button" type="button" data-action="projects">Папки</button>
+                <button class="small-button primary" type="button" data-action="new">Новая история</button>
+              </div>` : ''}
+            </div>
           </header>
+          ${isAdmin ? '<p class="story-bucket-label">Хранилище: Polaris-story</p>' : ''}
           ${error ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}
+          ${success ? `<p class="story-success">${escapeHTML(success)}</p>` : ''}
           ${editing ? editor() : storyList()}`;
     container.innerHTML = `${error && (activeStory || showingReaders) ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}${content}`;
   }
@@ -235,6 +321,7 @@ window.StoryModule = (() => {
       const payload = {
         title: String(formData.get('title') || '').trim(),
         body: String(formData.get('body') || ''),
+        project_id: String(formData.get('project_id') || ''),
         published: formData.has('published'),
       };
       busy = true;
@@ -245,6 +332,8 @@ window.StoryModule = (() => {
           ? await api(`/api/stories/${encodeURIComponent(activeStory.id)}`, 'PATCH', payload)
           : await api('/api/stories', 'POST', payload);
         activeStory = result;
+        success = result.storage_warning || '';
+        selectedProjectId = result.project_id || payload.project_id;
         editing = false;
         await loadStories();
         if (container?.isConnected) await openStory(result.id);
@@ -253,6 +342,26 @@ window.StoryModule = (() => {
       } finally {
         busy = false;
         if (container?.isConnected) render();
+      }
+      return;
+    }
+    if (form.id === 'story-project-form') {
+      event.preventDefault();
+      const formData = new FormData(form);
+      busy = true;
+      try {
+        const project = await api('/api/stories/projects', 'POST', {
+          name: String(formData.get('name') || '').trim(),
+          theme: String(formData.get('theme') || ''),
+        });
+        selectedProjectId = project.id;
+        showingProjects = false;
+        error = '';
+        await loadWorkspace();
+      } catch (err) {
+        setError(err.message || 'Не удалось создать папку проекта');
+      } finally {
+        busy = false;
       }
       return;
     }
@@ -315,6 +424,7 @@ window.StoryModule = (() => {
       activeStory = null;
       editing = false;
       showingReaders = false;
+      showingProjects = false;
       pendingQuote = { quote: '', prefix: '', suffix: '' };
       error = '';
       success = '';
@@ -336,6 +446,13 @@ window.StoryModule = (() => {
       editing = false;
       showingReaders = true;
       await loadReaders();
+    } else if (action === 'projects') {
+      activeStory = null;
+      editing = false;
+      showingReaders = false;
+      showingProjects = true;
+      error = '';
+      render();
     } else if (action === 'toggle-publish' && activeStory) {
       try {
         activeStory = await api(`/api/stories/${encodeURIComponent(activeStory.id)}`, 'PATCH', {
@@ -348,7 +465,8 @@ window.StoryModule = (() => {
       }
     } else if (action === 'delete' && activeStory && window.confirm('Удалить историю вместе с комментариями?')) {
       try {
-        await api(`/api/stories/${encodeURIComponent(activeStory.id)}`, 'DELETE');
+        const result = await api(`/api/stories/${encodeURIComponent(activeStory.id)}`, 'DELETE');
+        success = result.storage_warning || '';
         activeStory = null;
         await loadStories();
       } catch (err) {
@@ -364,6 +482,16 @@ window.StoryModule = (() => {
     }
   }
 
+  function onChange(event) {
+    if (event.target.id !== 'story-project-filter') return;
+    selectedProjectId = event.target.value;
+    activeStory = null;
+    showingProjects = false;
+    error = '';
+    render();
+    loadStories();
+  }
+
   function init(elementId, admin = false) {
     container = document.getElementById(elementId);
     isAdmin = admin === true;
@@ -372,14 +500,16 @@ window.StoryModule = (() => {
       boundTo = container;
       container.addEventListener('click', onClick);
       container.addEventListener('submit', onSubmit);
+      container.addEventListener('change', onChange);
     }
     activeStory = null;
     editing = false;
     showingReaders = false;
+    showingProjects = false;
     error = '';
     success = '';
     render();
-    loadStories();
+    loadWorkspace();
   }
 
   function leave() {

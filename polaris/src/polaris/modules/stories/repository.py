@@ -16,6 +16,10 @@ def _new_id() -> str:
     return str(uuid.uuid4())
 
 
+def new_id() -> str:
+    return _new_id()
+
+
 def has_reader_access(user_id: int) -> bool:
     with get_db() as conn:
         return conn.execute(
@@ -56,12 +60,60 @@ def remove_reader(user_id: int) -> bool:
         ).rowcount > 0
 
 
-def list_stories(*, published_only: bool) -> list[dict[str, Any]]:
-    where = "WHERE published = 1" if published_only else ""
+def get_project(project_id: str) -> dict[str, Any] | None:
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT id, name, theme, folder_key, created_at FROM story_projects WHERE id = ?",
+            (project_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def create_project(project_id: str, name: str, theme: str, folder_key: str) -> dict[str, Any]:
+    with get_db() as conn:
+        conn.execute(
+            "INSERT INTO story_projects (id, name, theme, folder_key, created_at) VALUES (?, ?, ?, ?, ?)",
+            (project_id, name, theme, folder_key, _now()),
+        )
+    project = get_project(project_id)
+    assert project is not None
+    return project
+
+
+def delete_project(project_id: str) -> bool:
+    with get_db() as conn:
+        return conn.execute("DELETE FROM story_projects WHERE id = ?", (project_id,)).rowcount > 0
+
+
+def list_projects(*, published_only: bool) -> list[dict[str, Any]]:
+    published_filter = "AND s.published = 1" if published_only else ""
     with get_db() as conn:
         rows = conn.execute(
-            f"SELECT id, title, published, created_at, updated_at FROM stories "
-            f"{where} ORDER BY updated_at DESC, id"
+            f"""SELECT p.id, p.name, p.theme, p.created_at, COUNT(s.id) AS story_count
+                FROM story_projects p LEFT JOIN stories s ON s.project_id = p.id {published_filter}
+                GROUP BY p.id
+                {"HAVING COUNT(s.id) > 0" if published_only else ""}
+                ORDER BY p.created_at, p.name"""
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def list_stories(*, published_only: bool, project_id: str | None = None) -> list[dict[str, Any]]:
+    clauses: list[str] = []
+    params: list[Any] = []
+    if published_only:
+        clauses.append("s.published = 1")
+    if project_id:
+        clauses.append("s.project_id = ?")
+        params.append(project_id)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    with get_db() as conn:
+        rows = conn.execute(
+            f"""SELECT s.id, s.title, s.project_id, p.name AS project_name, p.theme AS project_theme,
+                       s.published, s.created_at, s.updated_at
+                FROM stories s JOIN story_projects p ON p.id = s.project_id
+                {where} ORDER BY s.updated_at DESC, s.id""",
+            params,
         ).fetchall()
     return [dict(row) for row in rows]
 
@@ -69,20 +121,30 @@ def list_stories(*, published_only: bool) -> list[dict[str, Any]]:
 def get_story(story_id: str) -> dict[str, Any] | None:
     with get_db() as conn:
         row = conn.execute(
-            "SELECT id, title, body, owner_id, published, created_at, updated_at FROM stories WHERE id = ?",
+            """SELECT s.id, s.title, s.project_id, s.storage_object_id, s.owner_id, s.published,
+                      s.created_at, s.updated_at, p.name AS project_name, p.theme AS project_theme,
+                      p.folder_key
+               FROM stories s JOIN story_projects p ON p.id = s.project_id WHERE s.id = ?""",
             (story_id,),
         ).fetchone()
     return dict(row) if row else None
 
 
-def create_story(title: str, body: str, published: bool, owner_id: int) -> dict[str, Any]:
-    story_id = _new_id()
+def insert_story(
+    story_id: str,
+    title: str,
+    project_id: str,
+    storage_object_id: str,
+    published: bool,
+    owner_id: int,
+) -> dict[str, Any]:
     now = _now()
     with get_db() as conn:
         conn.execute(
-            """INSERT INTO stories (id, title, body, owner_id, published, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (story_id, title, body, owner_id, int(published), now, now),
+            """INSERT INTO stories
+               (id, title, project_id, storage_object_id, owner_id, published, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (story_id, title, project_id, storage_object_id, owner_id, int(published), now, now),
         )
     story = get_story(story_id)
     assert story is not None
@@ -93,7 +155,8 @@ def update_story(
     story_id: str,
     *,
     title: str | None = None,
-    body: str | None = None,
+    project_id: str | None = None,
+    storage_object_id: str | None = None,
     published: bool | None = None,
 ) -> dict[str, Any] | None:
     current = get_story(story_id)
@@ -101,13 +164,16 @@ def update_story(
         return None
     values = {
         "title": title if title is not None else current["title"],
-        "body": body if body is not None else current["body"],
+        "project_id": project_id if project_id is not None else current["project_id"],
+        "storage_object_id": storage_object_id if storage_object_id is not None else current["storage_object_id"],
         "published": int(published if published is not None else current["published"]),
     }
     with get_db() as conn:
         conn.execute(
-            """UPDATE stories SET title = ?, body = ?, published = ?, updated_at = ? WHERE id = ?""",
-            (values["title"], values["body"], values["published"], _now(), story_id),
+            """UPDATE stories SET title = ?, project_id = ?, storage_object_id = ?,
+               published = ?, updated_at = ? WHERE id = ?""",
+            (values["title"], values["project_id"], values["storage_object_id"],
+             values["published"], _now(), story_id),
         )
     return get_story(story_id)
 

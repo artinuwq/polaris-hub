@@ -5,8 +5,13 @@
   justify-content: space-between;
   gap: 10px;
 }
+.story-toolbar-controls { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
 .story-toolbar h1, .story-detail-head h1, .story-reading h1 { margin: 0; }
 .story-actions { flex-wrap: wrap; justify-content: flex-end; }
+.story-project-picker, .story-project-form { display: grid; gap: 6px; }
+.story-project-picker { min-width: 180px; color: var(--text-muted); font-size: var(--fs-xs); }
+.story-project-picker .st-input { min-height: 40px; }
+.story-bucket-label { margin: -10px 0 0; color: var(--text-muted); font-size: var(--fs-xs); }
 .story-list { display: grid; gap: 10px; }
 .story-list-item {
   display: flex;
@@ -28,12 +33,42 @@
 .story-check { display: flex; align-items: center; gap: 8px; }
 .story-reading { padding: clamp(18px, 5vw, 40px); }
 .story-reading h1 { margin-bottom: 20px; }
+.story-project-caption { margin: 0 0 12px; color: var(--text-muted); font-size: var(--fs-xs); letter-spacing: 0.04em; }
 .story-content {
+  max-width: 72ch;
+  margin: 0 auto;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   line-height: 1.8;
   user-select: text;
 }
+.story-reading.story-theme-protocol {
+  color: #d4e1e7;
+  background:
+    radial-gradient(ellipse at 90% 0, rgba(64, 115, 137, 0.14), transparent 45%),
+    #14232e;
+  border-color: #375363;
+  box-shadow: inset 0 0 0 1px rgba(151, 196, 208, 0.04);
+}
+.story-theme-protocol h1 { color: #dcecf0; font-weight: 600; letter-spacing: 0.02em; }
+.story-theme-protocol .story-content { color: #d4e1e7; }
+.story-theme-protocol .story-project-caption { color: #98b6c0; }
+.story-reading.story-theme-paper {
+  color: #332d25;
+  background: #f1eadb;
+  border-color: #d3c6ac;
+  box-shadow: 0 12px 32px rgba(15, 12, 8, 0.18);
+  font-family: Georgia, "Times New Roman", serif;
+}
+.story-theme-paper h1 { color: #30291f; font-weight: 500; }
+.story-theme-paper .story-content { color: #3d352a; }
+.story-theme-paper .story-project-caption { color: #7c6e58; }
+.story-theme-paper ::selection { color: #211c16; background: #d9c69f; }
+.story-projects { display: grid; gap: 16px; padding: 16px; }
+.story-project-form { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+.story-project-list { display: grid; gap: 8px; }
+.story-project-item { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border-soft); }
+.story-project-item span { color: var(--text-muted); font-size: var(--fs-sm); }
 .story-comment-form-wrap { padding: 16px; }
 .story-comment-form-wrap h2, .story-comments h2 { margin: 0 0 8px; font-size: var(--fs-lg); }
 .story-comment-form-wrap form { display: grid; gap: 10px; }
@@ -57,6 +92,10 @@
 
 @media (max-width: 600px) {
   .story-toolbar, .story-detail-head { align-items: flex-start; }
+  .story-toolbar { flex-direction: column; }
+  .story-toolbar-controls { width: 100%; justify-content: flex-start; }
+  .story-project-form { grid-template-columns: 1fr; }
+  .story-project-item { flex-direction: column; gap: 4px; }
   .story-detail-head { flex-direction: column; }
   .story-grant-form { align-items: stretch; flex-direction: column; }
 }
