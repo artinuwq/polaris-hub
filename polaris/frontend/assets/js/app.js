@@ -70,10 +70,14 @@
   };
 
   const ICONS = {
+    plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>',
     menu:
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>',
     close:
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>',
+    upload: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"></path></svg>',
+    filePlus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7M13 3v5h5M13 3l5 5M17 14v7M13.5 17.5h7"></path></svg>',
+    folderPlus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v2M3 7v10a2 2 0 0 0 2 2h6M17 14v7M13.5 17.5h7"></path></svg>',
     search:
       '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>',
     star:
@@ -610,13 +614,16 @@
     const nav = document.getElementById('mobile-nav');
     if (!nav) return;
     const visible = currentSpaceViews().filter((id) => visibleNavItems().some((item) => item.id === id));
+    const splitAt = Math.ceil(visible.length / 2);
+    const leftViews = visible.slice(0, splitAt);
+    const rightViews = visible.slice(splitAt);
     nav.hidden = !state.authenticated || state.currentView === 'polaris-home' || !visible.length;
     document.body.classList.toggle('has-mobile-nav', !nav.hidden);
     const renderItem = (viewId) => {
       const meta = getViewMeta(viewId);
       return `<button type="button" class="mobile-nav-item${viewId === state.currentView ? ' active' : ''}" data-view="${viewId}" aria-label="${escapeHTML(meta.label)}"><span class="icon" data-icon="${meta.icon}"></span><span>${escapeHTML(meta.label)}</span></button>`;
     };
-    nav.innerHTML = `<div class="mobile-nav-main"><div class="mobile-nav-side">${visible.slice(0, 2).map(renderItem).join('')}</div><button class="mobile-nav-add" type="button" data-action="space-add" aria-label="Создать">${ICONS.plus}</button><div class="mobile-nav-side">${visible.slice(2, 4).map(renderItem).join('')}</div></div>`;
+    nav.innerHTML = `<div class="mobile-nav-main"><div class="mobile-nav-side">${leftViews.map(renderItem).join('')}</div><button class="mobile-nav-add" type="button" data-action="space-add" aria-label="Создать">${ICONS.plus}</button><div class="mobile-nav-side">${rightViews.map(renderItem).join('')}</div></div>`;
     hydrateIcons(nav);
   }
 
@@ -647,6 +654,23 @@
       options = [actions.tasks, actions.calendar, actions.finance];
     } else if (currentSpaceViews().includes('servers')) {
       options = [actions.servers];
+    } else if (currentSpaceViews().includes('files') && state.currentView === 'files') {
+      const filesContainer = document.getElementById('files-container');
+      if (filesContainer?.querySelector('#fm-fab')) {
+        options = [
+          { label: 'Загрузить файл', icon: 'upload', view: 'files', moduleAction: 'files:pick' },
+          { label: 'Создать файл', icon: 'filePlus', view: 'files', moduleAction: 'files:new-file' },
+          { label: 'Новая папка', icon: 'folderPlus', view: 'files', moduleAction: 'files:new-folder' },
+          { label: 'Обновить', icon: 'update', view: 'files', moduleAction: 'files:reload' },
+        ];
+      } else {
+        options = [{ label: 'Новый bucket', icon: 'folder', view: 'files', moduleAction: 'files:new-bucket' }];
+      }
+    } else if (currentSpaceViews().includes('files') && state.currentView === 'storage') {
+      options = [
+        { label: 'Создать bucket', icon: 'folder', view: 'storage', moduleAction: 'storage:bucket' },
+        { label: 'Создать ключ', icon: 'database', view: 'storage', moduleAction: 'storage:key' },
+      ];
     } else {
       options = currentSpaceViews().map((view) => ({ label: getViewMeta(view).label, icon: getViewMeta(view).icon, view }));
     }
@@ -660,7 +684,9 @@
       const y = -Math.cos(angle * Math.PI / 180) * 112;
       const route = item.action
         ? `data-run-action="${item.action}" data-run-view="${item.view}"`
-        : `data-view="${item.view}"`;
+        : item.moduleAction
+          ? `data-run-module-action="${item.moduleAction}" data-run-view="${item.view}"`
+          : `data-view="${item.view}"`;
       return `<button type="button" class="space-action-choice" style="--fan-x:${x}px;--fan-y:${y}px" ${route} aria-label="${escapeHTML(item.label)}"><span class="icon" data-icon="${item.icon}"></span><span class="space-action-label">${escapeHTML(item.label)}</span></button>`;
     }).join('');
     overlay.innerHTML = `<button type="button" class="space-action-backdrop" data-close-space-action aria-label="Закрыть"></button><div class="space-action-fan" role="menu" aria-label="Создать">${choices}</div>`;
@@ -1315,6 +1341,17 @@
       closeSpaceAction();
       if (state.currentView !== view) setView(view);
       setTimeout(() => document.querySelector(`#${view}-container [data-action="${action}"]`)?.click(), 0);
+      return;
+    }
+    const runModuleAction = event.target.closest('[data-run-module-action]');
+    if (runModuleAction) {
+      const [moduleId, action] = runModuleAction.dataset.runModuleAction.split(':');
+      const view = runModuleAction.dataset.runView;
+      closeSpaceAction();
+      if (state.currentView !== view) setView(view);
+      if (moduleId === 'files') window.FilesModule?.runFabAction?.(action);
+      else if (moduleId === 'storage' && action === 'bucket') window.StorageModule?.openCreateBucket?.();
+      else if (moduleId === 'storage' && action === 'key') window.StorageModule?.openCreateKey?.();
       return;
     }
     if (event.target.closest('[data-close-space-action]')) {

@@ -1098,5 +1098,5 @@ window.StorageModule = (() => {
     notice = null;
   }
 
-  return { init, leave };
+  return { init, leave, openCreateBucket, openCreateKey };
 })();

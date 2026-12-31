@@ -1607,6 +1607,17 @@ window.FilesModule = (() => {
     }
   }
 
+  function runFabAction(action) {
+    switch (action) {
+      case 'pick': setFab(false); return container?.querySelector('#fm-file')?.click();
+      case 'new-file': return startDraft('file');
+      case 'new-folder': return startDraft('folder');
+      case 'reload': setFab(false); return reload();
+      case 'new-bucket': return startDraft('bucket');
+      default: return undefined;
+    }
+  }
+
   function onChange(e) {
     if (e.target.id !== 'fm-file') return;
     const files = Array.from(e.target.files || []);
@@ -1670,5 +1681,5 @@ window.FilesModule = (() => {
     removeToast();
   }
 
-  return { init, leave };
+  return { init, leave, runFabAction };
 })();

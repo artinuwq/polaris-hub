@@ -1011,7 +1011,8 @@ body.drawer-ready .swipe-hint {
     padding-top: 100px;
     padding-bottom: 24px;
   }
-  body:where(:not(.desktop-ui)).has-mobile-nav .app-shell { padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+  body:where(:not(.desktop-ui)).has-mobile-nav .app-shell { padding-bottom: calc(106px + env(safe-area-inset-bottom, 0px)); }
+  body:where(:not(.desktop-ui)).has-mobile-nav .fm-fab { display: none !important; }
 }
 
 .spaces-home { display: flex; flex-direction: column; gap: 18px; padding-bottom: 8px; }
@@ -1068,6 +1069,7 @@ body.tg-mobile .mobile-nav-add { width: 58px; height: 58px; margin: -18px 0 0; d
 body.tg-mobile .mobile-nav-add svg { width: 27px; height: 27px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 body.tg-mobile .mobile-nav-add.is-open { transform: rotate(45deg) scale(1.05); box-shadow: 0 0 0 7px rgba(90,184,255,.13), 0 7px 20px rgba(90,184,255,.4); }
 body.tg-mobile.has-mobile-nav .app-shell { padding-bottom: calc(106px + env(safe-area-inset-bottom, 0px)); }
+body.tg-mobile.has-mobile-nav .fm-fab { display: none !important; }
 @media (max-width: 720px) {
   body:where(:not(.desktop-ui)) .mobile-nav:not([hidden]) { position: fixed; z-index: 60; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; min-height: 80px; padding: 9px 8px calc(9px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); background: rgba(17,20,29,.94); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
   .mobile-nav-item { min-width: 0; flex: 1; display: grid; justify-items: center; gap: 3px; padding: 3px 1px; border: 0; background: transparent; color: var(--text-muted); font-size: 10px; }
