@@ -304,20 +304,19 @@ window.StoryModule = (() => {
         : showingProjects && isAdmin
           ? projectPanel()
         : `<header class="story-toolbar">
-            <div><p class="kicker">Other</p><h1>Истории</h1></div>
+            <div><p class="kicker">Story</p><h1>${escapeHTML(projects.find((project) => project.id === selectedProjectId)?.name || 'Истории')}</h1></div>
             <div class="story-toolbar-controls">
-              ${projectPicker()}
               ${isAdmin ? `<div class="story-actions">
                 <button class="small-button" type="button" data-action="access">Доступ</button>
-                <button class="small-button" type="button" data-action="projects">Папки</button>
+                <button class="small-button" type="button" data-action="projects">＋ Папка</button>
                 <button class="small-button primary" type="button" data-action="new">Создать файл</button>
               </div>` : ''}
             </div>
           </header>
-          ${isAdmin ? '<p class="story-bucket-label">Хранилище: Polaris-story</p>' : ''}
           ${error ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}
           ${success ? `<p class="story-success">${escapeHTML(success)}</p>` : ''}
-          ${editing ? editor() : storyList()}`;
+          ${editing ? editor() : storyList()}
+          ${!activeStory && !editing && !showingReaders && !showingProjects ? `<nav class="story-folder-dock" aria-label="Папки Story">${projects.map((project) => `<button type="button" class="story-folder-tab ${project.id === selectedProjectId ? 'is-active' : ''}" data-folder="${escapeHTML(project.id)}"><span class="story-folder-icon">▰</span><span>${escapeHTML(project.name)}</span></button>`).join('')}</nav>` : ''}`;
     container.innerHTML = `${error && (activeStory || showingReaders) ? `<p class="st-error">${escapeHTML(error)}</p>` : ''}${content}${pendingQuote.quote && activeStory && !activeStory.can_view_comments ? '<button class="story-selection-comment" type="button" data-action="comment-open" aria-label="Оставить комментарий">▤</button>' : ''}`;
     markCommentQuotes();
   }
@@ -465,8 +464,14 @@ window.StoryModule = (() => {
   }
 
   async function onClick(event) {
-    const target = event.target.closest('[data-action], [data-story]');
+    const target = event.target.closest('[data-action], [data-story], [data-folder]');
     if (!target || !container.contains(target)) return;
+    if (target.dataset.folder) {
+      selectedProjectId = target.dataset.folder;
+      error = '';
+      await loadStories();
+      return;
+    }
     if (target.dataset.story) {
       showingReaders = false;
       await openStory(target.dataset.story);

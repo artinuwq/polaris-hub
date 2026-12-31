@@ -1,4 +1,4 @@
-.story-page { display: flex; flex-direction: column; gap: 16px; }
+.story-page { display: flex; flex-direction: column; gap: 16px; padding-bottom: 88px; }
 .story-toolbar, .story-detail-head, .story-actions, .story-grant-form, .story-reader {
   display: flex;
   align-items: center;
@@ -102,6 +102,12 @@
 .story-grant-form .st-input { flex: 1; min-width: 0; }
 .story-reader-list { display: grid; gap: 8px; }
 .story-reader { padding: 10px 0; border-top: 1px solid var(--border-soft); }
+.story-folder-dock { position: sticky; bottom: max(8px, env(safe-area-inset-bottom, 0px)); z-index: 18; display: flex; gap: 8px; overflow-x: auto; margin: auto -2px 0; padding: 8px; border: 1px solid var(--glass-border, var(--border)); border-radius: var(--radius-lg); background: var(--glass-bg, var(--surface)); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: var(--shadow); scrollbar-width: none; }
+.story-folder-dock::-webkit-scrollbar { display: none; }
+.story-folder-tab { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 8px; min-height: 42px; max-width: 220px; padding: 8px 13px; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--text-secondary); background: transparent; cursor: pointer; }
+.story-folder-tab span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.story-folder-tab.is-active { color: var(--text); border-color: rgba(90,184,255,.25); background: rgba(90,184,255,.12); }
+.story-folder-icon { color: var(--primary); font-size: 17px; }
 
 @media (max-width: 600px) {
   .story-toolbar, .story-detail-head { align-items: flex-start; }
