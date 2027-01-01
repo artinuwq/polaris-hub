@@ -16,6 +16,67 @@ REGISTRATION_TOKEN_TTL_SECONDS = 900
 HEARTBEAT_INTERVAL_SECONDS = 60
 OFFLINE_THRESHOLD_SECONDS = 180
 
+NAVIGATION_CATALOG = {
+    "version": 1,
+    "spaces": [
+        {
+            "id": "time",
+            "title": "Time Management",
+            "icon": "calendar",
+            "sections": [
+                {"id": "tasks", "title": "Задачи", "icon": "tasks", "route": "tasks"},
+                {"id": "calendar", "title": "Календарь", "icon": "calendar", "route": "calendar"},
+                {"id": "finance", "title": "Финансы", "icon": "finance", "route": "finance"},
+                {"id": "email", "title": "Почта", "icon": "mail", "route": "email"},
+            ],
+        },
+        {
+            "id": "infrastructure",
+            "title": "Infrastructure",
+            "icon": "servers",
+            "sections": [
+                {"id": "servers", "title": "Серверы", "icon": "servers", "route": "servers"},
+            ],
+        },
+        {
+            "id": "home",
+            "title": "Умный дом и Athena",
+            "icon": "home",
+            "sections": [
+                {"id": "home", "title": "Умный дом", "icon": "home", "route": "home"},
+                {"id": "athena", "title": "Athena", "icon": "athena", "route": "athena"},
+            ],
+        },
+        {
+            "id": "files",
+            "title": "Файлы и хранилище",
+            "icon": "folder",
+            "sections": [
+                {"id": "files", "title": "Файлы", "icon": "folder", "route": "files"},
+                {"id": "storage", "title": "Хранилище", "icon": "database", "route": "storage"},
+            ],
+        },
+        {
+            "id": "other",
+            "title": "Other",
+            "icon": "image",
+            "sections": [
+                {"id": "story", "title": "Story", "icon": "book", "route": "story"},
+                {"id": "meme", "title": "Meme", "icon": "image", "route": "meme"},
+            ],
+        },
+        {
+            "id": "overview",
+            "title": "Обзор и настройки",
+            "icon": "star",
+            "sections": [
+                {"id": "attention", "title": "Главная", "icon": "star", "route": "attention"},
+                {"id": "settings", "title": "Настройки", "icon": "settings", "route": "settings"},
+            ],
+        },
+    ],
+}
+
 
 class DeviceRegistrationError(ValueError):
     pass
@@ -55,6 +116,10 @@ def register_device(payload: DeviceRegisterRequest) -> DeviceRegisterResponse:
 
 def authenticate_device(device_id: str, token: str) -> dict[str, Any] | None:
     return repo.authenticate_device(device_id, token)
+
+
+def navigation_catalog() -> dict[str, Any]:
+    return NAVIGATION_CATALOG
 
 
 def heartbeat(device_id: str, payload: DeviceHeartbeatRequest) -> bool:

@@ -30,9 +30,16 @@ window.StoryModule = (() => {
   function headers() {
     const result = { 'Content-Type': 'application/json' };
     const initData = window.Telegram?.WebApp?.initData || '';
-    const token = localStorage.getItem('polaris_update_token') || '';
+    const embedToken = sessionStorage.getItem('polaris_embed_token') || '';
+    const token = embedToken || (new URLSearchParams(window.location.search).get('forge_embed') === '1' ? '' : localStorage.getItem('polaris_update_token') || '');
     if (initData) result['X-Telegram-Init-Data'] = initData;
-    if (token) result['X-Polaris-Token'] = token;
+    const deviceId = sessionStorage.getItem('polaris_embed_device_id') || '';
+    if (embedToken) {
+      if (deviceId) {
+        result.Authorization = `Bearer ${embedToken}`;
+        result['X-Polaris-Device-Id'] = deviceId;
+      }
+    } else if (token) result['X-Polaris-Token'] = token;
     return result;
   }
 

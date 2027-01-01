@@ -1151,3 +1151,34 @@ b, strong { font-weight: 500; }
     scroll-behavior: auto !important;
   }
 }
+
+body.forge-embedded {
+  min-height: 100%;
+  overflow-x: hidden;
+}
+
+body.forge-embedded .app-shell {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 20px 24px 24px;
+}
+
+body.forge-embedded .topbar,
+body.forge-embedded #mobile-nav,
+body.forge-embedded #drawer,
+body.forge-embedded #backdrop,
+body.forge-embedded #swipe-hint,
+body.forge-embedded .mobile-home-link {
+  display: none !important;
+}
+
+body.forge-embedded .main-content {
+  gap: 16px;
+}
+
+@media (max-width: 720px) {
+  body.forge-embedded .app-shell {
+    padding: 12px 12px 16px;
+  }
+}

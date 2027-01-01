@@ -54,6 +54,11 @@ def device_heartbeat(body: DeviceHeartbeatRequest, device: dict = Depends(requir
     return {"success": True}
 
 
+@router.get("/navigation")
+def device_navigation(_device: dict = Depends(require_device)):
+    return {"success": True, "data": service.navigation_catalog()}
+
+
 @router.patch("/{device_id}")
 def rename_device(
     device_id: str,

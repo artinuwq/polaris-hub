@@ -45,10 +45,49 @@
   const params = new URLSearchParams(window.location.search);
   const tokenFromUrl = params.get('token') || '';
   const tokenStorageKey = 'polaris_update_token';
-  if (tokenFromUrl) {
+  const forgeEmbed = params.get('forge_embed') === '1';
+  const forgeEmbedNonce = params.get('forge_nonce') || '';
+  let apiDeviceId = forgeEmbed ? sessionStorage.getItem('polaris_embed_device_id') || '' : '';
+  if (forgeEmbed && !apiDeviceId) sessionStorage.removeItem('polaris_embed_token');
+  if (forgeEmbed) {
+    document.body.classList.add('forge-embedded');
+  }
+  if (tokenFromUrl && !forgeEmbed) {
     localStorage.setItem(tokenStorageKey, tokenFromUrl);
   }
-  const apiToken = tokenFromUrl || localStorage.getItem(tokenStorageKey) || '';
+  let apiToken = forgeEmbed
+    ? (apiDeviceId ? sessionStorage.getItem('polaris_embed_token') || '' : '')
+    : tokenFromUrl || localStorage.getItem(tokenStorageKey) || '';
+  if (forgeEmbed && forgeEmbedNonce && window.parent !== window) {
+    window.addEventListener('message', (event) => {
+      if (event.source !== window.parent) return;
+      const message = event.data;
+      if (message?.type === 'polaris-forge-navigate' && message.nonce === forgeEmbedNonce && typeof message.route === 'string') {
+        const allowedRoutes = new Set(['attention', 'tasks', 'calendar', 'servers', 'finance', 'email', 'athena', 'home', 'files', 'storage', 'story', 'meme', 'settings']);
+        if (allowedRoutes.has(message.route) && state.authenticated && visibleNavItems().some((item) => item.id === message.route)) {
+          setView(message.route);
+        }
+        return;
+      }
+      if (!message || message.type !== 'polaris-forge-device-auth' || message.nonce !== forgeEmbedNonce
+        || typeof message.deviceId !== 'string' || !message.deviceId
+        || typeof message.token !== 'string' || !message.token) return;
+      apiDeviceId = message.deviceId;
+      apiToken = message.token;
+      sessionStorage.setItem('polaris_embed_device_id', message.deviceId);
+      sessionStorage.setItem('polaris_embed_token', message.token);
+      void bootstrap().then(() => {
+        const response = state.authenticated
+          ? { type: 'polaris-forge-device-auth-ready', nonce: forgeEmbedNonce }
+          : { type: 'polaris-forge-device-auth-failed', nonce: forgeEmbedNonce };
+        event.source.postMessage(response, '*');
+      });
+    });
+    window.addEventListener('pagehide', () => {
+      sessionStorage.removeItem('polaris_embed_token');
+      sessionStorage.removeItem('polaris_embed_device_id');
+    });
+  }
 
   const elements = {
     authStatus: document.getElementById('auth-status'),
@@ -480,7 +519,12 @@
     if (initData) {
       result['X-Telegram-Init-Data'] = initData;
     }
-    if (apiToken) {
+    if (forgeEmbed) {
+      if (apiToken && apiDeviceId) {
+        result.Authorization = `Bearer ${apiToken}`;
+        result['X-Polaris-Device-Id'] = apiDeviceId;
+      }
+    } else if (apiToken) {
       result['X-Polaris-Token'] = apiToken;
     }
     return result;
@@ -504,7 +548,7 @@
 
   async function validateUser() {
     const initData = getInitData();
-    if (!initData && !apiToken) {
+    if (!initData && (!apiToken || (forgeEmbed && !apiDeviceId))) {
       throw new Error(
         'На компьютере откройте Polaris через команду /browser в Telegram-боте. Внутри Telegram Mini App запускается напрямую.'
       );
@@ -1544,5 +1588,7 @@
     swiping = false;
   });
 
-  bootstrap();
+  if (!forgeEmbed || (apiToken && apiDeviceId)) {
+    bootstrap();
+  }
 })();

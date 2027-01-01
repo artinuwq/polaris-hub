@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 from polaris.infra.settings import Settings
 from polaris.integrations.telegram.auth import TelegramWebAppUser, authenticate_webapp
+from polaris.modules.devices import service as devices_service
 from polaris.modules.stories import repository
 from polaris.modules.stories.service import (
     DEFAULT_PROJECT_ID,
@@ -12,7 +13,7 @@ from polaris.modules.stories.service import (
     StoryServiceError,
     get_story_service,
 )
-from polaris.shared.auth import require_admin
+from polaris.shared.auth import is_authenticated_device, require_admin
 from polaris.shared.exceptions import AuthorizationError
 
 router = APIRouter(prefix="/api/stories", tags=["stories"])
@@ -53,6 +54,8 @@ class CommentInput(BaseModel):
 def require_story_access(
     x_telegram_init_data: str | None = Header(default=None, alias="X-Telegram-Init-Data"),
     x_polaris_token: str | None = Header(default=None, alias="X-Polaris-Token"),
+    x_polaris_device_id: str | None = Header(default=None, alias="X-Polaris-Device-Id"),
+    authorization: str | None = Header(default=None),
 ) -> TelegramWebAppUser | None:
     if x_telegram_init_data:
         try:
@@ -68,7 +71,7 @@ def require_story_access(
             return user
         raise HTTPException(status_code=403, detail="У вас нет разрешения на чтение историй")
 
-    return require_admin(None, x_polaris_token)
+    return require_admin(None, x_polaris_token, x_polaris_device_id, authorization)
 
 
 def _is_admin(user: TelegramWebAppUser | None) -> bool:
@@ -79,6 +82,28 @@ def _require_commenter(user: TelegramWebAppUser | None) -> TelegramWebAppUser:
     if user is None:
         raise HTTPException(status_code=403, detail="Для комментария откройте Mini App в Telegram")
     return user
+
+
+def require_story_commenter(
+    x_telegram_init_data: str | None = Header(default=None, alias="X-Telegram-Init-Data"),
+    x_polaris_token: str | None = Header(default=None, alias="X-Polaris-Token"),
+    x_polaris_device_id: str | None = Header(default=None, alias="X-Polaris-Device-Id"),
+    authorization: str | None = Header(default=None),
+) -> TelegramWebAppUser:
+    user = require_story_access(
+        x_telegram_init_data,
+        x_polaris_token,
+        x_polaris_device_id,
+        authorization,
+    )
+    if user is not None:
+        return user
+    if is_authenticated_device(x_polaris_device_id, authorization):
+        device = devices_service.authenticate_device(x_polaris_device_id, authorization.partition(" ")[2].strip())
+        if device is not None:
+            admin_id = settings.telegram_admin_ids[0] if settings.telegram_admin_ids else 0
+            return TelegramWebAppUser(id=admin_id, first_name=device.get("name") or "Polaris Forge")
+    raise HTTPException(status_code=403, detail="Для комментария откройте Mini App в Telegram")
 
 
 def _run(fn, *args, **kwargs):
@@ -176,7 +201,7 @@ def get_comments(story_id: str, user: TelegramWebAppUser | None = Depends(requir
 def add_comment(
     story_id: str,
     body: CommentInput = Body(...),
-    user: TelegramWebAppUser | None = Depends(require_story_access),
+    user: TelegramWebAppUser = Depends(require_story_commenter),
 ):
     commenter = _require_commenter(user)
     comment_text = body.body.strip()

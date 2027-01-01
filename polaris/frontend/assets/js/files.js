@@ -85,8 +85,15 @@ window.FilesModule = (() => {
     const h = {};
     const initData = window.Telegram?.WebApp?.initData || '';
     if (initData) h['X-Telegram-Init-Data'] = initData;
-    const token = localStorage.getItem('polaris_update_token') || '';
-    if (token) h['X-Polaris-Token'] = token;
+    const embedToken = sessionStorage.getItem('polaris_embed_token') || '';
+    const token = embedToken || (new URLSearchParams(window.location.search).get('forge_embed') === '1' ? '' : localStorage.getItem('polaris_update_token') || '');
+    const deviceId = sessionStorage.getItem('polaris_embed_device_id') || '';
+    if (embedToken) {
+      if (deviceId) {
+        h.Authorization = `Bearer ${embedToken}`;
+        h['X-Polaris-Device-Id'] = deviceId;
+      }
+    } else if (token) h['X-Polaris-Token'] = token;
     return h;
   }
 

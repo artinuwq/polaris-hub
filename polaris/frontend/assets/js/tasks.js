@@ -255,7 +255,15 @@ window.TasksModule = (() => {
     const h = { 'Content-Type': 'application/json' };
     const initData = window.Telegram?.WebApp?.initData || '';
     if (initData) h['X-Telegram-Init-Data'] = initData;
-    if (apiToken) h['X-Polaris-Token'] = apiToken;
+    const forgeEmbed = new URLSearchParams(window.location.search).get('forge_embed') === '1';
+    const embedToken = sessionStorage.getItem('polaris_embed_token') || '';
+    const deviceId = sessionStorage.getItem('polaris_embed_device_id') || '';
+    if (forgeEmbed) {
+      if (embedToken && deviceId) {
+        h.Authorization = `Bearer ${embedToken}`;
+        h['X-Polaris-Device-Id'] = deviceId;
+      }
+    } else if (apiToken) h['X-Polaris-Token'] = apiToken;
     return h;
   }
 
@@ -1119,8 +1127,11 @@ window.TasksModule = (() => {
     const params = new URLSearchParams(window.location.search);
     const tokenFromUrl = params.get('token') || '';
     const tokenStorageKey = 'polaris_update_token';
-    if (tokenFromUrl) localStorage.setItem(tokenStorageKey, tokenFromUrl);
-    apiToken = tokenFromUrl || localStorage.getItem(tokenStorageKey) || '';
+    const forgeEmbed = params.get('forge_embed') === '1';
+    if (tokenFromUrl && !forgeEmbed) localStorage.setItem(tokenStorageKey, tokenFromUrl);
+    apiToken = forgeEmbed
+      ? sessionStorage.getItem('polaris_embed_token') || ''
+      : tokenFromUrl || localStorage.getItem(tokenStorageKey) || '';
 
     // Create container
     let container = document.getElementById(containerId);

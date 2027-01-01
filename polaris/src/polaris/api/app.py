@@ -26,6 +26,7 @@ from polaris.modules.stories import repository as stories_repository
 from polaris.modules.stories.api import router as stories_router
 import logging
 
+from polaris.shared.auth import is_authenticated_device
 from polaris.shared.exceptions import AuthorizationError, PolarisError
 from polaris.update.manager import UpdateManager
 
@@ -90,6 +91,9 @@ class TgAuthBody(BaseModel):
     initData: str = Field(default="", description="Telegram.WebApp.initData")
 
 
+# ─── Auth dependency ───
+
+
 def _user_from_init_data(init_data: str) -> TelegramWebAppUser:
     return authenticate_webapp(
         init_data,
@@ -100,19 +104,21 @@ def _user_from_init_data(init_data: str) -> TelegramWebAppUser:
     )
 
 
-# ─── Auth dependency ───
-
-
 def _require_admin(
     x_telegram_init_data: str | None = Header(default=None, alias="X-Telegram-Init-Data"),
     x_polaris_token: str | None = Header(default=None, alias="X-Polaris-Token"),
+    x_polaris_device_id: str | None = Header(default=None, alias="X-Polaris-Device-Id"),
+    authorization: str | None = Header(default=None),
 ) -> TelegramWebAppUser | None:
-    """Доступ: валидный Telegram initData админа ИЛИ UPDATE_API_TOKEN."""
+    """Доступ: Telegram admin, API token, or an active registered device."""
     if x_telegram_init_data:
         try:
             return _user_from_init_data(x_telegram_init_data)
         except AuthorizationError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    if is_authenticated_device(x_polaris_device_id, authorization):
+        return None
 
     expected = settings.update_api_token
     if expected and x_polaris_token == expected:
@@ -123,7 +129,7 @@ def _require_admin(
 
     raise HTTPException(
         status_code=401,
-        detail="Откройте Mini App из Telegram или передайте X-Polaris-Token",
+        detail="Откройте Mini App из Telegram, передайте X-Polaris-Token или авторизуйте устройство",
     )
 
 
