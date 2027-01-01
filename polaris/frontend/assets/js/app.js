@@ -10,6 +10,11 @@
   const isDesktop = !isMobile && !/^web/i.test(platform);
   const isWeb = !isMobile && /^web/i.test(platform);
   const isFullscreen = tg?.isFullscreen || false;
+  const isWailsAndroid = typeof window.wails?.invokeAsync === 'function';
+
+  if (isWailsAndroid) {
+    document.body.classList.add('wails-android');
+  }
 
   if (isMobile) {
     document.body.classList.add('tg-mobile');

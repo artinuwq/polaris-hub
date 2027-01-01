@@ -4,6 +4,8 @@ import pytest
 from fastapi import HTTPException
 
 from polaris.infra import database, migrations
+from polaris.modules.attention import api as attention_api
+from polaris.modules.attention.models import AttentionFeed
 from polaris.modules.devices.api import device_navigation, require_device
 from polaris.modules.devices import repository as repo, service
 from polaris.modules.stories.api import require_story_commenter
@@ -144,10 +146,21 @@ def test_active_device_token_grants_admin_access_and_revocation_removes_it(db_fi
     )
 
     credentials = f"Bearer {device_token}"
-    assert shared_auth.require_admin(None, None, device["id"], credentials) is None
-    assert api_require_admin(None, None, device["id"], credentials) is None
+    device_user = shared_auth.require_admin(None, None, device["id"], credentials)
+    assert device_user is not None
+    assert device_user.username == f"forge-device-{device['id'][:8]}"
+    assert api_require_admin(None, None, device["id"], credentials).id == device_user.id
     commenter = require_story_commenter(None, None, device["id"], credentials)
     assert commenter.display_name == "Forge"
+    requested_user_ids = []
+    monkeypatch.setattr(
+        attention_api.service,
+        "get_attention_feed",
+        lambda user_id: requested_user_ids.append(user_id) or AttentionFeed(),
+    )
+    attention = attention_api.attention_feed(device_user)
+    assert attention["success"] is True
+    assert requested_user_ids == [str(device_user.id)]
 
     repo.revoke_device(device["id"])
     with pytest.raises(HTTPException) as error:

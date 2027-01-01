@@ -11,16 +11,27 @@ from polaris.shared.exceptions import AuthorizationError
 settings = Settings.from_env()
 
 
-def is_authenticated_device(device_id: str | None, authorization: str | None) -> bool:
+def authenticated_device_user(
+    device_id: str | None,
+    authorization: str | None,
+) -> TelegramWebAppUser | None:
     if not device_id or not authorization:
-        return False
+        return None
     scheme, separator, token = authorization.partition(" ")
     if scheme.lower() != "bearer" or not separator or not token.strip():
-        return False
+        return None
 
     from polaris.modules.devices.service import authenticate_device
 
-    return authenticate_device(device_id, token.strip()) is not None
+    device = authenticate_device(device_id, token.strip())
+    if device is None:
+        return None
+    admin_id = settings.telegram_admin_ids[0] if settings.telegram_admin_ids else 0
+    return TelegramWebAppUser(
+        id=admin_id,
+        first_name=str(device.get("name") or "Polaris Forge"),
+        username=f"forge-device-{device_id[:8]}",
+    )
 
 
 def require_admin(
@@ -42,8 +53,9 @@ def require_admin(
         except AuthorizationError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
 
-    if is_authenticated_device(x_polaris_device_id, authorization):
-        return None
+    device_user = authenticated_device_user(x_polaris_device_id, authorization)
+    if device_user is not None:
+        return device_user
 
     expected = settings.update_api_token
     if expected and x_polaris_token == expected:

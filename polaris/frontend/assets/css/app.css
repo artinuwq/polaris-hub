@@ -1099,6 +1099,19 @@ body.tg-mobile.has-mobile-nav .fm-fab { display: none !important; }
   .space-card { min-height: 82px; padding: 9px 5px; }
 }
 
+@media (max-width: 720px) {
+  body.wails-android .mobile-nav:not([hidden]) {
+    bottom: max(48px, env(safe-area-inset-bottom, 0px));
+    padding-bottom: 9px;
+  }
+  body.wails-android.has-mobile-nav .app-shell {
+    padding-bottom: calc(106px + max(48px, env(safe-area-inset-bottom, 0px)));
+  }
+  body.wails-android .space-action-fan {
+    bottom: calc(42px + max(48px, env(safe-area-inset-bottom, 0px)));
+  }
+}
+
 /* Нет доступа: только короткое сообщение, без шапки, меню и поиска */
 .is-unauthorized .topbar,
 .is-unauthorized .drawer,

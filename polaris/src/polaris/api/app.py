@@ -26,7 +26,7 @@ from polaris.modules.stories import repository as stories_repository
 from polaris.modules.stories.api import router as stories_router
 import logging
 
-from polaris.shared.auth import is_authenticated_device
+from polaris.shared.auth import authenticated_device_user
 from polaris.shared.exceptions import AuthorizationError, PolarisError
 from polaris.update.manager import UpdateManager
 
@@ -117,8 +117,9 @@ def _require_admin(
         except AuthorizationError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
 
-    if is_authenticated_device(x_polaris_device_id, authorization):
-        return None
+    device_user = authenticated_device_user(x_polaris_device_id, authorization)
+    if device_user is not None:
+        return device_user
 
     expected = settings.update_api_token
     if expected and x_polaris_token == expected:
@@ -274,12 +275,13 @@ def _me_payload(user: TelegramWebAppUser | None, *, is_admin: bool = True) -> di
             "message": "Авторизован по API-токену",
             "data": {"auth": "token", "is_admin": True},
         }
+    is_device = bool(user.username and user.username.startswith("forge-device-"))
     return {
         "success": True,
         "ok": True,
         "message": f"Привет, {user.display_name}",
         "data": {
-            "auth": "telegram",
+            "auth": "device" if is_device else "telegram",
             "is_admin": is_admin,
             "can_read_stories": True,
             "id": user.id,

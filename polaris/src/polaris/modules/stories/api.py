@@ -5,7 +5,6 @@ from pydantic import BaseModel, Field
 
 from polaris.infra.settings import Settings
 from polaris.integrations.telegram.auth import TelegramWebAppUser, authenticate_webapp
-from polaris.modules.devices import service as devices_service
 from polaris.modules.stories import repository
 from polaris.modules.stories.service import (
     DEFAULT_PROJECT_ID,
@@ -13,7 +12,7 @@ from polaris.modules.stories.service import (
     StoryServiceError,
     get_story_service,
 )
-from polaris.shared.auth import is_authenticated_device, require_admin
+from polaris.shared.auth import require_admin
 from polaris.shared.exceptions import AuthorizationError
 
 router = APIRouter(prefix="/api/stories", tags=["stories"])
@@ -75,7 +74,7 @@ def require_story_access(
 
 
 def _is_admin(user: TelegramWebAppUser | None) -> bool:
-    return user is None or user.id in settings.telegram_admin_ids
+    return user is None or user.id == 0 or user.id in settings.telegram_admin_ids
 
 
 def _require_commenter(user: TelegramWebAppUser | None) -> TelegramWebAppUser:
@@ -98,11 +97,6 @@ def require_story_commenter(
     )
     if user is not None:
         return user
-    if is_authenticated_device(x_polaris_device_id, authorization):
-        device = devices_service.authenticate_device(x_polaris_device_id, authorization.partition(" ")[2].strip())
-        if device is not None:
-            admin_id = settings.telegram_admin_ids[0] if settings.telegram_admin_ids else 0
-            return TelegramWebAppUser(id=admin_id, first_name=device.get("name") or "Polaris Forge")
     raise HTTPException(status_code=403, detail="Для комментария откройте Mini App в Telegram")
 
 
@@ -192,7 +186,7 @@ def get_comments(story_id: str, user: TelegramWebAppUser | None = Depends(requir
     story = repository.get_story(story_id)
     if story is None:
         raise HTTPException(status_code=404, detail="История не найдена")
-    if user is not None and user.id != story["owner_id"]:
+    if not _is_admin(user) and user is not None and user.id != story["owner_id"]:
         raise HTTPException(status_code=403, detail="Комментарии доступны только автору истории")
     return {"success": True, "data": {"comments": repository.list_comments(story_id)}}
 
@@ -233,7 +227,7 @@ def get_story(story_id: str, user: TelegramWebAppUser | None = Depends(require_s
     )
     if story is None:
         raise HTTPException(status_code=404, detail="История не найдена")
-    story["can_view_comments"] = user is None or user.id == story["owner_id"]
+    story["can_view_comments"] = _is_admin(user) or user.id == story["owner_id"]
     story["comment_quotes"] = repository.list_comment_quotes(story_id)
     return {"success": True, "data": _story_payload(story, include_body=True)}
 
