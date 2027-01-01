@@ -142,7 +142,7 @@
     home: ['home'],
     files: ['files', 'storage'],
     other: ['story', 'meme'],
-    overview: ['attention', 'athena', 'settings'],
+    overview: ['attention', 'athena'],
   };
 
   const state = {
@@ -580,7 +580,6 @@
     return `
       ${renderNotice()}
       <div class="spaces-home">
-        <section class="home-important"><h2>Важное</h2><div id="home-context" class="home-context" aria-label="Важная информация"></div></section>
         <section class="space-group"><h2>Планирование</h2><div class="space-grid">
           ${spaceCard('time', 'Time Management', 'Дела, календарь, финансы и почта', 'calendar')}
           ${spaceCard('journey', 'Polaris Journey', 'Личный дневник и заметки', 'book', true)}
@@ -592,7 +591,6 @@
         </div></section>
         <section class="space-group"><h2>Ещё</h2><div class="space-grid">
           ${spaceCard('other', 'Other', 'Story и Meme', 'image')}
-          ${spaceCard('overview', 'Обзор и настройки', 'Сводка, Athena и настройки', 'star')}
         </div></section>
       </div>
     `;
@@ -889,11 +887,11 @@
         : state.currentView === 'other-space'
           ? renderOtherSpaceView()
         : state.currentView === 'attention'
-          ? `<div id="home-container" class="home-page"></div>`
+          ? `<section class="home-important"><h2>Важное</h2><div id="home-context" class="home-context" aria-label="Важная информация"></div></section><div id="home-container" class="home-page"></div>`
           : renderModuleView(view)
       : renderAccessGate();
     renderMobileNav();
-    if (state.authenticated && state.currentView === 'polaris-home') window.HomeModule?.initContext?.('home-context');
+    if (state.authenticated && state.currentView === 'attention') window.HomeModule?.initContext?.('home-context');
 
     document.body.classList.toggle('is-unauthorized', state.authChecked && !state.authenticated);
 

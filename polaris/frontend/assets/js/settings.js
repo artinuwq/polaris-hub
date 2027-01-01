@@ -20,7 +20,7 @@ window.SettingsModule = (() => {
   let agentError = '';
   let devices = [];
   let devicesError = '';
-  let tab = 'mail';       // 'mail' | 'agent' | 'devices' | 'system'
+  let tab = null;       // null показывает список разделов
   let mailTab = 'accounts'; // 'accounts' | 'dests'
 
   const ICONS = {
@@ -222,8 +222,13 @@ window.SettingsModule = (() => {
   }
 
   function renderTabs() {
-    const t = (id, label) => `<button type="button" class="st-tab${tab === id ? ' is-active' : ''}" data-st="tab" data-tab="${id}">${label}</button>`;
-    return `<div class="st-tabs">${t('mail', 'Почта')}${t('agent', 'Агент')}${t('devices', 'Устройства')}${t('system', 'Система')}</div>`;
+    const sections = [
+      ['mail', 'Почта', 'Почтовые ящики и получатели уведомлений'],
+      ['agent', 'Агент', 'Доступ к API и токен агента'],
+      ['devices', 'Устройства', 'Подключённые устройства и ключи'],
+      ['system', 'Система', 'Обновление и перезапуск Polaris'],
+    ];
+    return `<div class="st-section-grid">${sections.map(([id, label, description]) => `<button type="button" class="st-section-card" data-st="tab" data-tab="${id}"><strong>${label}</strong><span>${description}</span><span class="st-section-arrow" aria-hidden="true">›</span></button>`).join('')}</div>`;
   }
 
   function renderMailSubTabs() {
@@ -243,13 +248,18 @@ window.SettingsModule = (() => {
   }
 
   function renderShell() {
+    if (!tab) {
+      container.innerHTML = `<header class="st-page-heading"><h1>Настройки</h1><p>Выберите раздел</p></header>${renderTabs()}`;
+      return;
+    }
     let body;
     if (tab === 'system') body = window.PolarisUpdateUI ? window.PolarisUpdateUI.render() : '';
     else if (tab === 'agent') body = '<div id="st-agent"></div>';
     else if (tab === 'devices') body = '<div id="st-devices"></div>';
     else body = renderMailBody();
+    const labels = { mail: 'Почта', agent: 'Агент', devices: 'Устройства', system: 'Система' };
     container.innerHTML = `
-      ${renderTabs()}
+      <header class="st-page-heading st-section-heading"><button type="button" class="st-back-button" data-st="tab" data-tab="">‹ Настройки</button><h1>${labels[tab]}</h1></header>
       <div id="st-msg" class="st-msg" hidden></div>
       ${body}`;
     hydrateIcons(container);
@@ -566,7 +576,7 @@ window.SettingsModule = (() => {
 
     switch (btn.dataset.st) {
       case 'tab':
-        tab = ['system', 'agent', 'devices'].includes(btn.dataset.tab) ? btn.dataset.tab : 'mail';
+        tab = ['mail', 'agent', 'devices', 'system'].includes(btn.dataset.tab) ? btn.dataset.tab : null;
         renderShell();
         break;
       case 'mail-tab':
@@ -674,6 +684,7 @@ window.SettingsModule = (() => {
     if (!el) return;
     clearInterval(timer);
     container = el;
+    tab = null;
     renderShell();
     container.addEventListener('click', onClick);
     load();

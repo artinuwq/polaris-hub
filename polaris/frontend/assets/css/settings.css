@@ -1,4 +1,17 @@
 /* ─── Settings: Account Cards ─── */
+.st-page-heading { display: grid; gap: 5px; margin: 0 0 20px; }
+.st-page-heading h1 { margin: 0; color: var(--text); font-size: var(--fs-xl, 1.5rem); }
+.st-page-heading p { margin: 0; color: var(--text-secondary); }
+.st-section-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.st-section-card { position: relative; display: grid; align-content: start; gap: 8px; min-height: 120px; padding: 20px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); text-align: left; cursor: pointer; transition: var(--transition-ui); }
+.st-section-card:hover, .st-section-card:focus-visible { border-color: var(--primary); background: var(--surface-raised); outline: none; }
+.st-section-card strong { font-size: var(--fs-lg, 1.1rem); }
+.st-section-card span:not(.st-section-arrow) { max-width: 34ch; color: var(--text-secondary); font-size: var(--fs-sm); line-height: 1.45; }
+.st-section-card .st-section-arrow { position: absolute; right: 18px; bottom: 14px; color: var(--text-muted); font-size: 24px; }
+.st-section-heading { gap: 12px; }
+.st-back-button { justify-self: start; padding: 0; border: 0; background: transparent; color: var(--primary); font: inherit; cursor: pointer; }
+@media (max-width: 560px) { .st-section-grid { grid-template-columns: 1fr; } .st-section-card { min-height: 96px; } }
+
 .st-card-row {
   display: grid;
   grid-template-columns: 1fr auto;
