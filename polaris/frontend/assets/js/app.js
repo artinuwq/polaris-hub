@@ -50,6 +50,7 @@
   const params = new URLSearchParams(window.location.search);
   const tokenFromUrl = params.get('token') || '';
   const tokenStorageKey = 'polaris_update_token';
+  const authRequestTimeoutMs = 15000;
   const forgeEmbed = params.get('forge_embed') === '1';
   const forgeEmbedNonce = params.get('forge_nonce') || '';
   let apiDeviceId = forgeEmbed ? sessionStorage.getItem('polaris_embed_device_id') || '' : '';
@@ -84,7 +85,12 @@
       void bootstrap().then(() => {
         const response = state.authenticated
           ? { type: 'polaris-forge-device-auth-ready', nonce: forgeEmbedNonce }
-          : { type: 'polaris-forge-device-auth-failed', nonce: forgeEmbedNonce };
+          : {
+              type: 'polaris-forge-device-auth-failed',
+              nonce: forgeEmbedNonce,
+              status: state.authErrorStatus,
+              reason: state.authMessage,
+            };
         event.source.postMessage(response, '*');
       });
     });
@@ -193,6 +199,7 @@
     authenticated: false,
     authChecked: false, // проверка доступа завершена
     authDenied: false, // true — доступа нет (а не просто сбой связи)
+    authErrorStatus: null,
     authMode: '',
     authMessage: 'Проверяю доступ…',
     isAdmin: null,
@@ -278,7 +285,9 @@
   }
 
   function normalizeAuthMode(rawMode) {
-    return rawMode === 'token' ? 'browser' : 'telegram';
+    if (rawMode === 'token') return 'browser';
+    if (rawMode === 'device') return 'device';
+    return 'telegram';
   }
 
   function setAuthBanner(text, tone = '') {
@@ -535,37 +544,53 @@
     return result;
   }
 
-  async function request(path, method = 'GET', body = undefined) {
+  async function request(path, method = 'GET', body = undefined, timeoutMs = 0) {
     const options = { method, headers: headers(), credentials: 'same-origin' };
+    const controller = timeoutMs > 0 ? new AbortController() : null;
+    const timeout = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
+    if (controller) options.signal = controller.signal;
     if (body !== undefined) {
       options.body = JSON.stringify(body);
     }
-    const response = await fetch(path, options);
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const detail = data.detail || data.message || data.error || `HTTP ${response.status}`;
-      const failure = new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
-      failure.status = response.status;
-      throw failure;
+    try {
+      const response = await fetch(path, options);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const detail = data.detail || data.message || data.error || `HTTP ${response.status}`;
+        const failure = new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+        failure.status = response.status;
+        throw failure;
+      }
+      return data;
+    } catch (error) {
+      if (controller?.signal.aborted) {
+        const failure = new Error(`Polaris Hub не ответил за ${Math.ceil(timeoutMs / 1000)} секунд.`);
+        failure.code = 'REQUEST_TIMEOUT';
+        throw failure;
+      }
+      throw error;
+    } finally {
+      if (timeout !== null) window.clearTimeout(timeout);
     }
-    return data;
   }
 
   async function validateUser() {
     const initData = getInitData();
     if (!initData && (!apiToken || (forgeEmbed && !apiDeviceId))) {
-      throw new Error(
+      const failure = new Error(
         'На компьютере откройте Polaris через команду /browser в Telegram-боте. Внутри Telegram Mini App запускается напрямую.'
       );
+      failure.status = 401;
+      throw failure;
     }
 
     if (initData) {
       state.authMode = 'telegram';
-      return request('/api/tg/auth', 'POST', { initData });
+      return request('/api/tg/auth', 'POST', { initData }, authRequestTimeoutMs);
     }
 
     state.authMode = 'browser';
-    return request('/api/me');
+    return request('/api/me', 'GET', undefined, authRequestTimeoutMs);
   }
 
   function renderDrawer() {
@@ -950,7 +975,6 @@
     `;
   }
 
-  // Без доступа показываем только короткое сообщение: ни подсказок, ни причин, ни меню
   function renderAccessGate() {
     if (!state.authChecked) {
       return '';
@@ -959,14 +983,14 @@
       return `
         <section class="access-denied">
           <h1>Несанкционированный доступ</h1>
-          <p>У вас нет разрешения здесь находиться.</p>
+          <p>${escapeHTML(state.authMessage || 'У вас нет разрешения здесь находиться.')}</p>
         </section>
       `;
     }
     return `
       <section class="access-denied">
         <h1>Не удалось подключиться</h1>
-        <p>Обновите страницу через минуту.</p>
+        <p>${escapeHTML(state.authMessage || 'Обновите страницу через минуту.')}</p>
       </section>
     `;
   }
@@ -1398,13 +1422,14 @@
       const payload = await validateUser();
       state.authenticated = true;
       state.authChecked = true;
+      state.authErrorStatus = null;
       state.isAdmin = payload.data?.is_admin === true;
       if (!state.isAdmin) state.currentView = 'polaris-home';
       state.authMode = normalizeAuthMode(payload.data?.auth || state.authMode);
       state.user = payload.user || payload.data || null;
       state.authMessage = payload.message || 'Доступ разрешен.';
       setAuthBanner(
-        `Доступ: ${state.authMode === 'browser' ? 'browser token' : 'Telegram initData'} · ${
+        `Доступ: ${state.authMode === 'browser' ? 'browser token' : state.authMode === 'device' ? 'зарегистрированное устройство' : 'Telegram initData'} · ${
           state.user?.display_name || state.user?.first_name || state.user?.username || 'admin'
         }`,
         'ok'
@@ -1416,9 +1441,9 @@
       state.authenticated = false;
       state.authChecked = true;
       state.isAdmin = false;
-      // нет учётных данных или сервер ответил 401/403 — доступа нет; всё остальное — просто сбой связи
-      state.authDenied = !error.status || error.status === 401 || error.status === 403;
-      state.authMessage = '';
+      state.authErrorStatus = Number.isInteger(error.status) ? error.status : null;
+      state.authDenied = error.status === 401 || error.status === 403;
+      state.authMessage = error.message || 'Неизвестная ошибка подключения к Polaris Hub.';
       setAuthBanner('', '');
       renderShell();
     }
