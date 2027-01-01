@@ -139,7 +139,7 @@
   const SPACE_VIEWS = {
     time: ['tasks', 'calendar', 'finance', 'email'],
     infrastructure: ['servers'],
-    home: ['home'],
+    home: ['home', 'athena'],
     files: ['files', 'storage'],
     other: ['story', 'meme'],
     overview: ['attention', 'athena'],
@@ -586,8 +586,9 @@
         </div></section>
         <section class="space-group"><h2>Система</h2><div class="space-grid">
           ${spaceCard('infrastructure', 'Infrastructure', 'Серверы и мониторинг', 'servers')}
-          ${spaceCard('home', 'Умный дом', 'Home Assistant', 'home')}
+          ${spaceCard('home', 'Умный дом и Athena', 'Home Assistant и интеллектуальный помощник', 'home')}
           ${spaceCard('files', 'Файлы и хранилище', 'Файлы, S3 и ключи доступа', 'folder')}
+          ${spaceCard('settings', 'Настройки', 'Почта, агент, устройства и система', 'settings')}
         </div></section>
         <section class="space-group"><h2>Ещё</h2><div class="space-grid">
           ${spaceCard('other', 'Other', 'Story и Meme', 'image')}
@@ -627,6 +628,7 @@
 
   function openSpace(id) {
     if (id === 'other') { setView('other-space'); return; }
+    if (id === 'settings') { setView('settings'); return; }
     const first = SPACE_VIEWS[id]?.find((view) => visibleNavItems().some((item) => item.id === view));
     if (first) setView(first);
   }
