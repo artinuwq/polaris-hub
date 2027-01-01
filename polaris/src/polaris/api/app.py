@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 import subprocess
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -47,8 +47,10 @@ def _git_version() -> str:
 VERSION = _git_version()
 
 
-def _render_index() -> str:
+def _render_index(*, forge_embed: bool = False) -> str:
     template = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
+    telegram_script = "" if forge_embed else '<script src="https://telegram.org/js/telegram-web-app.js"></script>'
+    template = template.replace("{{ TELEGRAM_WEBAPP_SCRIPT }}", telegram_script)
     return template.replace("{{ VERSION }}", VERSION)
 
 
@@ -319,5 +321,9 @@ if FRONTEND_DIR.exists():
         app.mount("/assets", NoCacheStaticFiles(directory=assets_dir), name="assets")
 
     @app.get("/", response_class=HTMLResponse)
-    def mini_app():
-        return HTMLResponse(content=_render_index(), headers={"Cache-Control": "no-cache"})
+    def mini_app(request: Request):
+        forge_embed = request.query_params.get("forge_embed") == "1"
+        return HTMLResponse(
+            content=_render_index(forge_embed=forge_embed),
+            headers={"Cache-Control": "no-cache"},
+        )

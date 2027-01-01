@@ -1618,7 +1618,8 @@
     swiping = false;
   });
 
-  if (!forgeEmbed || (apiToken && apiDeviceId)) {
+  const awaitingForgeDeviceAuth = forgeEmbed && forgeEmbedNonce && window.parent !== window;
+  if (!awaitingForgeDeviceAuth) {
     bootstrap();
   }
 })();
