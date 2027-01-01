@@ -168,6 +168,50 @@
       error: '',
     },
   };
+  let attentionFeedTimer = null;
+
+  function attentionTarget(item) {
+    const url = String(item.url || item.payload?.url || '');
+    const route = url.match(/^\/(tasks|finance|servers|events|calendar)(?:[/?#]|$)/)?.[1];
+    if (route === 'tasks') return 'tasks';
+    if (route === 'finance') return 'finance';
+    if (route === 'servers') return 'servers';
+    if (route === 'events' || route === 'calendar') return 'calendar';
+    if (item.source === 'servers') return 'servers';
+    if (item.source === 'finance') return 'finance';
+    if (item.type === 'task' || item.type === 'reminder') return 'tasks';
+    if (item.type === 'payment' || item.type === 'subscription' || String(item.type || '').startsWith('payment_')) return 'finance';
+    return 'calendar';
+  }
+
+  function renderAttentionFeed(feed) {
+    const box = document.getElementById('attention-feed-items');
+    if (!box) return;
+    const items = (feed?.items || []).slice(0, 3);
+    if (!items.length) {
+      box.innerHTML = '<p class="attention-feed-empty">Сейчас всё спокойно</p>';
+      return;
+    }
+    box.innerHTML = items.map((item) => {
+      const urgency = ['critical', 'high'].includes(item.urgency) ? item.urgency : 'normal';
+      const when = [item.due_date, item.due_time].filter(Boolean).join(' · ');
+      return `<button type="button" class="attention-feed-item is-${urgency}" data-attention-view="${attentionTarget(item)}"><span class="attention-feed-mark" aria-hidden="true"></span><span class="attention-feed-copy"><strong>${escapeHTML(item.title)}</strong>${when ? `<small>${escapeHTML(when)}</small>` : item.description ? `<small>${escapeHTML(item.description)}</small>` : ''}</span><span class="attention-feed-chevron" aria-hidden="true">›</span></button>`;
+    }).join('');
+  }
+
+  async function loadAttentionFeed() {
+    const box = document.getElementById('attention-feed-items');
+    if (!box || state.currentView !== 'polaris-home') return;
+    try {
+      const payload = await request('/api/attention/feed');
+      if (state.currentView === 'polaris-home') renderAttentionFeed(payload.data || {});
+    } catch (error) {
+      if (state.currentView === 'polaris-home') {
+        const current = document.getElementById('attention-feed-items');
+        if (current) current.innerHTML = '<p class="attention-feed-empty">Лента внимания временно недоступна</p>';
+      }
+    }
+  }
 
   function escapeHTML(value) {
     return String(value ?? '')
@@ -580,6 +624,7 @@
     return `
       ${renderNotice()}
       <div class="spaces-home">
+        <section class="attention-feed" aria-labelledby="attention-feed-title"><div class="attention-feed-heading"><h2 id="attention-feed-title">Attention Feed</h2><span>Внимание</span></div><div id="attention-feed-items" class="attention-feed-items"><p class="attention-feed-empty">Загружаю важное…</p></div></section>
         <section class="space-group"><h2>Планирование</h2><div class="space-grid">
           ${spaceCard('time', 'Time Management', 'Дела, календарь, финансы и почта', 'calendar')}
           ${spaceCard('journey', 'Polaris Journey', 'Личный дневник и заметки', 'book', true)}
@@ -892,6 +937,13 @@
           ? `<section class="home-important"><h2>Важное</h2><div id="home-context" class="home-context" aria-label="Важная информация"></div></section><div id="home-container" class="home-page"></div>`
           : renderModuleView(view)
       : renderAccessGate();
+    if (state.currentView === 'polaris-home' && state.authenticated) {
+      loadAttentionFeed();
+      if (!attentionFeedTimer) attentionFeedTimer = setInterval(loadAttentionFeed, 60000);
+    } else if (attentionFeedTimer) {
+      clearInterval(attentionFeedTimer);
+      attentionFeedTimer = null;
+    }
     renderMobileNav();
     if (state.authenticated && state.currentView === 'attention') window.HomeModule?.initContext?.('home-context');
 
@@ -1331,6 +1383,8 @@
   });
 
   document.addEventListener('click', (event) => {
+    const attentionItem = event.target.closest('[data-attention-view]');
+    if (attentionItem) { setView(attentionItem.dataset.attentionView); return; }
     const spaceButton = event.target.closest('[data-space]');
     if (spaceButton) { openSpace(spaceButton.dataset.space); return; }
     if (event.target.closest('[data-action="space-add"]')) { openSpaceAction(); return; }
